@@ -1,8 +1,15 @@
-# Protocolo de aplicação VAIJUNTO — v2
+# Protocolo de aplicação VAIJUNTO — v3
 
 Especificação do protocolo de aplicação entre um cliente e o servidor da sua
 própria empresa. Este documento é o contrato: um cliente escrito em qualquer
 linguagem que o respeite interopera com o servidor.
+
+A v3 (fase P3-4 do `PROJETO_P3.md`) acrescenta carteira, pagamento e
+reputação (seção 11 do `PROJETO_P3.md`) sem remover nada da v2: todo campo
+novo é opcional ou só aparece quando o servidor está no **modo ledger**
+(`--ledger`, D54). Sem `--ledger`, o servidor responde exatamente como na v2,
+e um cliente v2 interopera sem alteração — é a mesma garantia de D54 do lado
+do protocolo.
 
 ## Índice
 
@@ -13,6 +20,7 @@ linguagem que o respeite interopera com o servidor.
 5. [Operações](#5-operações) — [`PING`](#51-ping) · [`LOGIN`](#52-login) · [`LOGOUT`](#53-logout) · [`PUBLICAR_CARONA`](#54-publicar_carona) · [`LISTAR_MINHAS_CARONAS`](#55-listar_minhas_caronas) · [`DETALHAR_CARONA`](#56-detalhar_carona) · [`CANCELAR_CARONA`](#57-cancelar_carona) · [`BUSCAR_ITINERARIOS`](#58-buscar_itinerarios) · [`RESERVAR`](#59-reservar) · [`LISTAR_MINHAS_RESERVAS`](#510-listar_minhas_reservas) · [`CANCELAR_RESERVA`](#511-cancelar_reserva)
 6. [Códigos de erro](#6-códigos-de-erro)
 7. [Exemplo de sessão completa](#7-exemplo-de-sessão-completa)
+8. [Operações da v3 (modo ledger)](#8-operações-da-v3-modo-ledger) — [`REGISTRAR_CARTEIRA`](#81-registrar_carteira) · [`CONSULTAR_SALDO`](#82-consultar_saldo) · [`COMPRAR_CREDITOS`](#83-comprar_creditos) · [`AVALIAR`](#84-avaliar) · [`REGISTRAR_AUSENCIA`](#85-registrar_ausencia) · [`CONSULTAR_REPUTACAO`](#86-consultar_reputacao)
 
 ---
 
@@ -210,6 +218,12 @@ A posse do recurso — as linhas "dono" da tabela da seção 5 — é verificada
 | `RESERVAR` | PASSAGEIRO |
 | `LISTAR_MINHAS_RESERVAS` | PASSAGEIRO |
 | `CANCELAR_RESERVA` | PASSAGEIRO, dono |
+| `REGISTRAR_CARTEIRA` | autenticado — **P3, modo ledger** |
+| `CONSULTAR_SALDO` | autenticado — **P3, modo ledger** |
+| `COMPRAR_CREDITOS` | PASSAGEIRO — **P3, modo ledger** |
+| `AVALIAR` | PASSAGEIRO, dono da reserva — **P3, modo ledger** |
+| `REGISTRAR_AUSENCIA` | MOTORISTA, da carona — **P3, modo ledger** |
+| `CONSULTAR_REPUTACAO` | autenticado — **P3, modo ledger** |
 
 ### 5.1 `PING`
 
@@ -229,6 +243,18 @@ Resposta `dados`: `{"servidor_em":"2026-09-15T10:00:00-03:00"}`
 ```
 
 `perfil` ∈ {`MOTORISTA`, `PASSAGEIRO`}.
+
+**Aditivo (P3, modo ledger).** No modo ledger (D54), a resposta também traz
+`endereco` — vazio se o usuário ainda não registrou carteira (seção 8.1 do
+`PROJETO_P3.md`) — e `ledger`, com o `chain_id` e o endereço do contrato, para
+o cliente montar o domínio das assinaturas (seção 5.5 do `PROJETO_P3.md`).
+Sem `--ledger`, nenhum dos dois campos aparece.
+
+```json
+{"id":"1","status":"OK","dados":{"usuario":"maria","nome":"Maria Souza","perfil":"PASSAGEIRO",
+ "endereco":"0x5B38Da6a701c568545dCfcB03FcB875f56beddC4",
+ "ledger":{"chain_id":502,"contrato":"0x9fE4...3a21"}}}
+```
 
 Erros: `CREDENCIAIS_INVALIDAS`, `JA_AUTENTICADO`, `CAMPO_INVALIDO`.
 
@@ -389,9 +415,23 @@ formato da seção 5.11:
  "dados":{"partida":"2026-10-01T06:00:00-03:00"}}
 ```
 
+**Aditivo (P3, modo ledger).** Com ledger (D52), quem decide o prazo é o
+contrato, e não mais o servidor: `PRAZO_CANCELAMENTO_EXPIRADO` não se aplica
+— a recusa correspondente chega como `ASSINATURA_INVALIDA` ou
+`ERRO_INTERNO`, conforme a reversão do contrato (seção 11.3 do
+`PROJETO_P3.md`). A requisição ganha `assinatura`, com a mensagem
+`CANCELAR_CARONA` do motorista (seção 5.5 do `PROJETO_P3.md`):
+
+```json
+{"id":"5","tipo":"CANCELAR_CARONA","dados":{
+  "carona_id":"vaijunto:car-3f2a1b7c",
+  "assinatura":"0x7a3c...1b"
+}}
+```
+
 Erros: `CARONA_NAO_ENCONTRADA`, `NAO_E_DONO`, `CARONA_CANCELADA`,
 `CARONA_EM_TRANSACAO`, `PRAZO_CANCELAMENTO_EXPIRADO`, `PERFIL_INCORRETO`,
-`CAMPO_INVALIDO`.
+`CAMPO_INVALIDO`, `ASSINATURA_INVALIDA` (P3), `OPERACAO_INDISPONIVEL` (P3).
 
 ### 5.8 `BUSCAR_ITINERARIOS`
 
@@ -605,6 +645,29 @@ antes, então repetir pode dar certo.
 Outros erros: `CARONA_NAO_ENCONTRADA`, `CARONA_CANCELADA`,
 `ITINERARIO_INVALIDO`, `CAMPO_INVALIDO`, `PERFIL_INCORRETO`.
 
+**Aditivo (P3, modo ledger).** Com ledger (D50), a reserva só confirma com o
+dinheiro já bloqueado no contrato: a requisição ganha `pedido`, com o
+`pedido_id` (32 bytes aleatórios gerados pelo cliente), o valor total do
+itinerário escolhido e a assinatura da mensagem `BLOQUEAR` (seção 5.5 do
+`PROJETO_P3.md`) — o passageiro **sem** carteira registrada não consegue
+reservar.
+
+```json
+{"id":"7","tipo":"RESERVAR","dados":{
+  "trechos":[{"carona_id":"vaijunto:car-1","de":0,"ate":1}],
+  "pedido":{
+    "pedido_id":"0x1f3a...9c",
+    "valor_centavos":10000,
+    "assinatura":"0x8b1e...4f"
+  }
+}}
+```
+
+Sem `--ledger`, o campo `pedido` não existe e não é aceito. Com ledger, ele é
+obrigatório: a ausência é `CAMPO_INVALIDO`. Erros adicionais:
+`CARTEIRA_NAO_REGISTRADA`, `SALDO_INSUFICIENTE`, `ASSINATURA_INVALIDA`,
+`LEDGER_INDISPONIVEL`, `OPERACAO_INDISPONIVEL`.
+
 ### 5.10 `LISTAR_MINHAS_RESERVAS`
 
 Requisição: `{"incluir_canceladas": false}`. Como na seção 5.5, o campo é
@@ -639,6 +702,32 @@ Ordenação, nesta ordem: reservas ativas primeiro, depois por partida, depois p
 `reserva_id`. Máximo de **50** reservas, cortadas depois da ordenação. O
 terceiro critério torna a ordem total, pelo mesmo motivo da seção 5.5.
 
+**Aditivo (P3, modo ledger).** Cada reserva ganha `pagamento`, com a
+situação do pedido no contrato (seção 5.1 do `PROJETO_P3.md`:
+`BLOQUEADO`, `VINCULADO`, `CONCLUIDO`, `CANCELADO` ou `ESTORNADO`) — vazio
+sem ledger, ou se a leitura ao contrato falhar no instante da consulta, o que
+não impede a listagem de responder. Cada trecho ganha `endereco`, o
+endereço do motorista no ledger — vazio sem carteira registrada —, usado
+para montar a mensagem `AVALIAR` (seção 8.4):
+
+```json
+{"id":"8","status":"OK","dados":{"reservas":[{
+  "reserva_id":"vaijunto:res-91c4e2d8","ativa":true,
+  "criada_em":"2026-08-27T14:02:11-03:00",
+  "preco_total_centavos":10000,
+  "partida":"2026-10-01T06:00:00-03:00",
+  "chegada":"2026-10-01T14:30:00-03:00",
+  "pagamento":"CONCLUIDO",
+  "trechos":[
+    {"carona_id":"vaijunto:car-1","empresa":"vaijunto","motorista":"João Silva",
+     "endereco":"0x5B38Da6a701c568545dCfcB03FcB875f56beddC4",
+     "origem":"Salvador","destino":"Jequié",
+     "partida":"2026-10-01T06:00:00-03:00","chegada":"2026-10-01T10:45:00-03:00",
+     "preco_centavos":10000}
+  ]
+}]}}
+```
+
 Erros: `PERFIL_INCORRETO`, `CAMPO_INVALIDO`.
 
 ### 5.11 `CANCELAR_RESERVA`
@@ -660,8 +749,22 @@ consumia, em seção crítica única.
  "dados":{"partida":"2026-10-01T06:00:00-03:00"}}
 ```
 
+**Aditivo (P3, modo ledger).** Com ledger (D52), quem decide o prazo é o
+contrato — `PRAZO_CANCELAMENTO_EXPIRADO` não se aplica, e a recusa chega
+como `ASSINATURA_INVALIDA` ou `ERRO_INTERNO`. A requisição ganha
+`assinatura`, com a mensagem `CANCELAR` do passageiro (seção 5.5 do
+`PROJETO_P3.md`):
+
+```json
+{"id":"9","tipo":"CANCELAR_RESERVA","dados":{
+  "reserva_id":"vaijunto:res-91c4e2d8",
+  "assinatura":"0x2d9f...7a"
+}}
+```
+
 Outros erros: `RESERVA_NAO_ENCONTRADA`, `NAO_E_DONO`, `RESERVA_JA_CANCELADA`,
-`PERFIL_INCORRETO`, `CAMPO_INVALIDO`.
+`PERFIL_INCORRETO`, `CAMPO_INVALIDO`, `ASSINATURA_INVALIDA` (P3),
+`OPERACAO_INDISPONIVEL` (P3).
 
 ---
 
@@ -698,14 +801,19 @@ vazio, porque a seção 2.2 exige o campo em toda resposta.
 | `DISPUTA_PERDIDA` | Outra reserva levou o assento disputado, nas três tentativas (D36) | `{}` |
 | `CARONA_EM_TRANSACAO` | A carona tem alguma transação em `PREPARADO`; cancelar não pode abortar quem já votou SIM (D39, seção 10.2 do `PROJETO_P2.md`) | `{}` |
 | `ERRO_INTERNO` | Falha inesperada | `{}` |
-| `CARTEIRA_NAO_REGISTRADA` | **Aditivo (P3, chega às operações da v3 na fase P3-4).** Com ledger (D50), o passageiro do `RESERVAR` não tem carteira registrada | `{}` |
+| `CARTEIRA_NAO_REGISTRADA` | **Aditivo (P3).** Com ledger (D50), o passageiro do `RESERVAR` não tem carteira registrada | `{}` |
 | `SALDO_INSUFICIENTE` | **Aditivo (P3).** Com ledger, o `bloquear` ou o `cancelar` reverteram por falta de saldo | `{}` |
 | `ASSINATURA_INVALIDA` | **Aditivo (P3).** Com ledger, o contrato recusou a assinatura de uma mensagem do cliente | `{}` |
 | `LEDGER_INDISPONIVEL` | **Aditivo (P3).** Com ledger, nenhum nó respondeu dentro do prazo (D41 estendida) | `{}` |
+| `IDENTIDADE_JA_REGISTRADA` | **Aditivo (P3, fase P3-4).** `REGISTRAR_CARTEIRA` (seção 8.1): o hash(CPF‖sal) já está ligado a **outro** endereço (D53) | `{}` |
+| `REGISTRO_RECUSADO` | **Aditivo (P3).** Uma regra de reputação do contrato foi violada (por exemplo, avaliar uma viagem que não concluiu, ou repetir uma avaliação) | `{}` |
+| `OPERACAO_INDISPONIVEL` | **Aditivo (P3).** A operação é exclusiva do modo ledger, e o servidor não tem `--ledger` (D54) | `{}` |
+| `MIGRACAO_NECESSARIA` | **Aditivo (P3).** `REGISTRAR_CARTEIRA` (seção 8.1): o endereço já está registrado em **outra** empresa; assine `MIGRAR` com o nonce informado e reenvie com `assinatura_migracao` | **`empresa_atual`, `nonce`** (8.1) |
 
-Os três com conteúdo são os que o cliente precisa para montar uma mensagem
-acionável: qual trecho esgotou, qual reserva ocupa o período, e de que partida o
-prazo foi contado. Nos demais, a `mensagem` basta.
+Os códigos com conteúdo são os que o cliente precisa para montar uma mensagem
+acionável: qual trecho esgotou, qual reserva ocupa o período, de que partida o
+prazo foi contado, e — na v3 — em que empresa o endereço já está registrado e
+com que nonce assinar a migração. Nos demais, a `mensagem` basta.
 
 ---
 
@@ -738,3 +846,159 @@ mesma requisição, que teve sucesso na segunda tentativa (D36). O
 `reserva_id` sai com o prefixo `vaijunto`, a empresa do passageiro, porque é
 ela que coordena a transação (D21) — mesmo quando, como aqui, só uma das três
 pernas é dela.
+
+---
+
+## 8. Operações da v3 (modo ledger)
+
+As seis operações desta seção só existem com `--ledger` (D54); sem ele, o
+servidor responde `OPERACAO_INDISPONIVEL` a todas. Todas exigem login — a
+tabela da seção 5 lista o perfil de cada uma.
+
+Toda mensagem que o cliente assina (`assinatura`, `assinatura_migracao`) é
+produzida fora deste protocolo, pela carteira local, com os digests da seção
+5.5 do `PROJETO_P3.md`; o servidor só verifica e retransmite ao contrato
+(regra 9 do CLAUDE.md) — a chave privada nunca viaja numa requisição.
+
+### 8.1 `REGISTRAR_CARTEIRA`
+
+Associa um endereço do ledger ao usuário autenticado (seção 8.1 do
+`PROJETO_P3.md`). Primeiro registro: o cliente assina `REGISTRO` (prova de
+posse da chave, só verificada pelo servidor — o contrato nunca a recebe).
+
+```json
+{"id":"10","tipo":"REGISTRAR_CARTEIRA","dados":{
+  "endereco":"0x5B38Da6a701c568545dCfcB03FcB875f56beddC4",
+  "assinatura":"0x3f9a...2c"
+}}
+```
+
+```json
+{"id":"10","status":"OK","dados":{"endereco":"0x5B38Da6a701c568545dCfcB03FcB875f56beddC4"}}
+```
+
+Se o endereço já está registrado em **outra** empresa, o servidor devolve
+`MIGRACAO_NECESSARIA` com o nonce atual do endereço, em vez de registrar:
+
+```json
+{"id":"10","status":"ERRO","codigo":"MIGRACAO_NECESSARIA",
+ "mensagem":"Este endereço já está registrado em \"rotacapixaba\". Assine MIGRAR com o nonce informado e reenvie.",
+ "dados":{"empresa_atual":"rotacapixaba","nonce":3}}
+```
+
+O cliente assina `MIGRAR` com esse nonce e reenvia a mesma requisição, agora
+com `assinatura_migracao`:
+
+```json
+{"id":"11","tipo":"REGISTRAR_CARTEIRA","dados":{
+  "endereco":"0x5B38Da6a701c568545dCfcB03FcB875f56beddC4",
+  "assinatura":"0x3f9a...2c",
+  "assinatura_migracao":"0x6e21...8d"
+}}
+```
+
+Já registrado **nesta mesma** empresa (reconexão): responde `OK` sem tocar o
+contrato — idempotente. O endereço já registrado para o **mesmo** usuário por
+outro operador não muda: só muda a empresa (`migrar`), nunca o CPF por trás
+de um endereço já registrado em qualquer empresa (`IDENTIDADE_JA_REGISTRADA`
+numa tentativa de registrar, pela primeira vez, com uma chave diferente da
+que já tem aquele hash).
+
+Erros: `CAMPO_INVALIDO`, `ASSINATURA_INVALIDA`, `IDENTIDADE_JA_REGISTRADA`,
+`MIGRACAO_NECESSARIA`, `LEDGER_INDISPONIVEL`, `OPERACAO_INDISPONIVEL`.
+
+### 8.2 `CONSULTAR_SALDO`
+
+Requisição: `dados` vazio. Lê o saldo do usuário autenticado.
+
+```json
+{"id":"12","status":"OK","dados":{"saldo_centavos":10000}}
+```
+
+Erros: `CARTEIRA_NAO_REGISTRADA`, `LEDGER_INDISPONIVEL`,
+`OPERACAO_INDISPONIVEL`.
+
+### 8.3 `COMPRAR_CREDITOS`
+
+Simula o pagamento externo (seção 11.2 do `PROJETO_P3.md`: não há gateway de
+pagamento nesta fase) e emite créditos para o próprio passageiro autenticado.
+
+```json
+{"id":"13","tipo":"COMPRAR_CREDITOS","dados":{"valor_centavos":10000}}
+```
+
+```json
+{"id":"13","status":"OK","dados":{"saldo_centavos":10000}}
+```
+
+`valor_centavos` entre 1 e 100000.
+
+Erros: `CAMPO_INVALIDO`, `CARTEIRA_NAO_REGISTRADA`, `LEDGER_INDISPONIVEL`,
+`OPERACAO_INDISPONIVEL`.
+
+### 8.4 `AVALIAR`
+
+O passageiro avalia o motorista de um trecho de uma viagem já concluída
+(D53). `carona_id` identifica o trecho dentro da reserva — o endereço do
+motorista não trafega aqui: o servidor o resolve pela cópia que a reserva
+já guarda (seção 5.10) e confere que bate com a assinatura.
+
+```json
+{"id":"14","tipo":"AVALIAR","dados":{
+  "reserva_id":"vaijunto:res-91c4e2d8",
+  "carona_id":"vaijunto:car-1",
+  "nota":5,
+  "assinatura":"0x9d2e...1a"
+}}
+```
+
+```json
+{"id":"14","status":"OK","dados":{}}
+```
+
+Erros: `CAMPO_INVALIDO`, `RESERVA_NAO_ENCONTRADA`, `NAO_E_DONO`,
+`ASSINATURA_INVALIDA`, `REGISTRO_RECUSADO` (viagem não concluída, ou já
+avaliada), `LEDGER_INDISPONIVEL`, `OPERACAO_INDISPONIVEL`.
+
+### 8.5 `REGISTRAR_AUSENCIA`
+
+O motorista registra que um passageiro de uma de suas caronas não embarcou
+(D53), assinado por ele mesmo.
+
+```json
+{"id":"15","tipo":"REGISTRAR_AUSENCIA","dados":{
+  "reserva_id":"vaijunto:res-91c4e2d8",
+  "assinatura":"0x4c7b...3e"
+}}
+```
+
+```json
+{"id":"15","status":"OK","dados":{}}
+```
+
+Erros: `CAMPO_INVALIDO`, `RESERVA_NAO_ENCONTRADA`, `NAO_E_DONO`,
+`CARTEIRA_NAO_REGISTRADA`, `ASSINATURA_INVALIDA`, `REGISTRO_RECUSADO`
+(viagem não concluída, ou ausência já registrada), `LEDGER_INDISPONIVEL`,
+`OPERACAO_INDISPONIVEL`.
+
+### 8.6 `CONSULTAR_REPUTACAO`
+
+Lê os contadores públicos de reputação de um endereço qualquer — não precisa
+ser o do usuário autenticado (D53).
+
+```json
+{"id":"16","tipo":"CONSULTAR_REPUTACAO","dados":{
+  "endereco":"0x5B38Da6a701c568545dCfcB03FcB875f56beddC4"
+}}
+```
+
+```json
+{"id":"16","status":"OK","dados":{
+  "avaliacoes":12,"media_notas":4.8,
+  "ausencias":1,"cancelamentos_tardios":0,"denuncias":0
+}}
+```
+
+`media_notas` é `0` quando `avaliacoes` é `0` — nunca uma divisão por zero.
+
+Erros: `CAMPO_INVALIDO`, `LEDGER_INDISPONIVEL`, `OPERACAO_INDISPONIVEL`.

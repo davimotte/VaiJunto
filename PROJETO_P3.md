@@ -1041,7 +1041,7 @@ Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão nova do Claude C
 | P3-1 | Contrato | Seção 5 em Solidity; TC-1 a TC-14 passam com `forge test` | 08/12 tarde | ✅ |
 | P3-2 | Ledger em Go | `carteira`, `ledger`, bindings, `vjimplantar`; TL-1 passa | 08/12 noite | ✅ |
 | P3-3 | Pagamento e cancelamentos | Seções 6 e 7 no servidor; TL-2 a TL-10 e TL-12 passam | 09/12 manhã | ✅ |
-| P3-4 | Clientes e protocolo v3 | Seção 11; carteira e reputação nos CLIs; TL-11 passa | 09/12 tarde | ⬜ |
+| P3-4 | Clientes e protocolo v3 | Seção 11; carteira e reputação nos CLIs; TL-11 passa | 09/12 tarde | ✅ |
 | P3-5 | Auditor e testes de rede | Seção 10; TN-1 a TN-5 em scripts | 09/12 fim de tarde | ⬜ |
 | P3-6 | Laboratório e documentação | Compose completo, `docker run` por máquina, README pelo barema, roteiro de demonstração | 09/12 noite | ⬜ |
 | — | Ensaio | Demonstração completa em 25 min | 10/12 manhã | ⬜ |
@@ -1051,6 +1051,16 @@ Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão nova do Claude C
 `concluir` pelo auditor; migração pelo CLI (fica no contrato, nos testes e
 explicada). **Nunca cortar:** gasto duplo, pagamento atômico, cancelamento pelo
 contrato, avaliação assinada, auditor, queda e adulteração.
+
+**Pendência da P3-4:** o fluxo dos dois CLIs foi verificado por TL-11 e por um
+teste de fumaça do protocolo inteiro (carteira, créditos, busca, reserva,
+conclusão, avaliação) contra a cadeia simulada (`ethclient/simulated`), com
+`-race -count=20`. **Falta** rodar o mesmo fluxo à mão contra a rede Besu de
+verdade da P3-0 e os 3 servidores locais, com a saída mostrada — adiado para
+o ensaio ou para a P3-6, quando o ambiente de laboratório sobe de qualquer
+forma. Também pela ordem de cortes acima, `motorista_nota` na busca e
+`DENUNCIAR` pelo CLI não foram implementados nesta fase — ficam só no
+contrato e nos testes de contrato.
 
 ---
 
