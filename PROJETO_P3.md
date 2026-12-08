@@ -1038,9 +1038,9 @@ Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão nova do Claude C
 | Fase | Entregável | Critério de pronto | Quando | Estado |
 |---|---|---|---|---|
 | P3-0 | Rede Besu | 4 nós num compose; TN-1, TN-2, TN-3 à mão; adulteração decidida e roteirizada (D56, seção 9.3); tolerância de relógio anotada | 08/12 manhã | ✅ |
-| P3-1 | Contrato | Seção 5 em Solidity; TC-1 a TC-14 passam com `forge test` | 08/12 tarde | ⬜ |
+| P3-1 | Contrato | Seção 5 em Solidity; TC-1 a TC-14 passam com `forge test` | 08/12 tarde | ✅ |
 | P3-2 | Ledger em Go | `carteira`, `ledger`, bindings, `vjimplantar`; TL-1 passa | 08/12 noite | ✅ |
-| P3-3 | Pagamento e cancelamentos | Seções 6 e 7 no servidor; TL-2 a TL-10 e TL-12 passam | 09/12 manhã | ⬜ |
+| P3-3 | Pagamento e cancelamentos | Seções 6 e 7 no servidor; TL-2 a TL-10 e TL-12 passam | 09/12 manhã | ✅ |
 | P3-4 | Clientes e protocolo v3 | Seção 11; carteira e reputação nos CLIs; TL-11 passa | 09/12 tarde | ⬜ |
 | P3-5 | Auditor e testes de rede | Seção 10; TN-1 a TN-5 em scripts | 09/12 fim de tarde | ⬜ |
 | P3-6 | Laboratório e documentação | Compose completo, `docker run` por máquina, README pelo barema, roteiro de demonstração | 09/12 noite | ⬜ |
