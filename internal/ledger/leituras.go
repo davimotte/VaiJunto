@@ -1,0 +1,112 @@
+package ledger
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+
+	"vaijunto/internal/ledger/contrato"
+)
+
+// ler chama f em cada nó de l.urls, em ordem, até uma resposta sem erro de
+// nó. Uma reversão do contrato (erroSemantico) interrompe o failover: o
+// motivo não muda de nó para nó.
+func (l *Ledger) ler(ctx context.Context, f func(*contrato.Consorcio) error) error {
+	var ultimoErr error = ErrLedgerIndisponivel
+	for _, u := range l.urls {
+		err := func() error {
+			cli, fechar, err := l.discar(ctx, u)
+			if err != nil {
+				return err
+			}
+			defer fechar()
+			con, err := contrato.NewConsorcio(l.endereco, cli)
+			if err != nil {
+				return err
+			}
+			return f(con)
+		}()
+		if err == nil {
+			return nil
+		}
+		err = decodificarReversao(err)
+		if erroSemantico(err) {
+			return err
+		}
+		ultimoErr = err
+	}
+	return fmt.Errorf("%w: %v", ErrLedgerIndisponivel, ultimoErr)
+}
+
+// Saldo lê o saldo, em centavos, de endereco.
+func (l *Ledger) Saldo(ctx context.Context, endereco common.Address) (int, error) {
+	var saldo int
+	err := l.ler(ctx, func(c *contrato.Consorcio) error {
+		v, err := c.Saldo(&bind.CallOpts{Context: ctx}, endereco)
+		if err != nil {
+			return err
+		}
+		saldo = int(v.Int64())
+		return nil
+	})
+	return saldo, err
+}
+
+// SituacaoDaViagem lê a situação do pedido vinculado a txID.
+func (l *Ledger) SituacaoDaViagem(ctx context.Context, txID string) (Situacao, error) {
+	var situacao Situacao
+	err := l.ler(ctx, func(c *contrato.Consorcio) error {
+		v, err := c.SituacaoDaViagem(&bind.CallOpts{Context: ctx}, txID)
+		if err != nil {
+			return err
+		}
+		situacao = Situacao(v)
+		return nil
+	})
+	return situacao, err
+}
+
+// Pedido lê o pedido indexado por pedidoID.
+func (l *Ledger) Pedido(ctx context.Context, pedidoID [32]byte) (Pedido, error) {
+	var pedido Pedido
+	err := l.ler(ctx, func(c *contrato.Consorcio) error {
+		v, err := c.Pedidos(&bind.CallOpts{Context: ctx}, pedidoID)
+		if err != nil {
+			return err
+		}
+		pedido = Pedido{
+			Passageiro:    v.Passageiro,
+			Coordenador:   v.Coordenador,
+			ValorCentavos: int(v.Valor.Int64()),
+			Situacao:      Situacao(v.Situacao),
+			TxID:          v.TxID,
+			Partida:       time.Unix(int64(v.Partida), 0).UTC(),
+			Chegada:       time.Unix(int64(v.Chegada), 0).UTC(),
+		}
+		return nil
+	})
+	return pedido, err
+}
+
+// Reputacao lê os contadores de reputação de usuario (D53).
+func (l *Ledger) Reputacao(ctx context.Context, usuario common.Address) (Reputacao, error) {
+	var reputacao Reputacao
+	err := l.ler(ctx, func(c *contrato.Consorcio) error {
+		v, err := c.ReputacaoDe(&bind.CallOpts{Context: ctx}, usuario)
+		if err != nil {
+			return err
+		}
+		reputacao = Reputacao{
+			SomaNotas:            int(v.SomaNotas.Int64()),
+			Avaliacoes:           int(v.Avaliacoes.Int64()),
+			Ausencias:            int(v.Ausencias.Int64()),
+			CancelamentosTardios: int(v.CancelamentosTardios.Int64()),
+			Denuncias:            int(v.Denuncias.Int64()),
+		}
+		return nil
+	})
+	return reputacao, err
+}
