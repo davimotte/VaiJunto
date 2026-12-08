@@ -41,6 +41,10 @@ type pedidoPreparar struct {
 	Carimbo       *carimboDeFio    `json:"carimbo"`
 	Passageiro    *passageiroDeFio `json:"passageiro"`
 	Itens         *[]itemPreparar  `json:"itens"`
+	// ExigirCarteira — aditivo (P3, D50; seção 6.3 do PROJETO_P3.md). Ausente
+	// ou false: modo P2 (D54), sem efeito. Não é ponteiro: ausente e false
+	// significam a mesma coisa, e não há 400 que os distinga.
+	ExigirCarteira bool `json:"exigir_carteira,omitempty"`
 }
 
 type carimboDeFio struct {
@@ -71,6 +75,10 @@ type pernaDeFio struct {
 	Partida       time.Time `json:"partida"`
 	Chegada       time.Time `json:"chegada"`
 	PrecoCentavos int       `json:"preco_centavos"`
+	// MotoristaEndereco — aditivo (P3, D50; seção 6.3 do PROJETO_P3.md).
+	// Vazio no modo P2 (D54) e quando o motorista não tem carteira
+	// registrada.
+	MotoristaEndereco string `json:"motorista_endereco,omitempty"`
 }
 
 // respostaVoto é o corpo 200 do preparar, nas suas três formas (seção 4.3).
@@ -255,7 +263,7 @@ func tratarCancelar(w http.ResponseWriter, r *http.Request, p *transacao.Partici
 // este recurso ficar fora do namespace /transacoes/{tx} e de não usar
 // txDoCoordenador: quem chama não precisa ser o coordenador, precisa ser
 // participante da reserva, e só o domínio sabe quem está nessa lista.
-func tratarAvisoCaronaCancelada(w http.ResponseWriter, r *http.Request, estado *dominio.Estado, entregador *transacao.Entregador) {
+func tratarAvisoCaronaCancelada(w http.ResponseWriter, r *http.Request, estado *dominio.Estado, entregador *transacao.Entregador, modoLedger bool) {
 	var corpo pedidoAvisoCaronaCancelada
 	if err := json.NewDecoder(r.Body).Decode(&corpo); err != nil {
 		responderErro(w, erroHTTP{http.StatusBadRequest, codigoCorpoInvalido, "Corpo não é um JSON válido do aviso."})
@@ -272,7 +280,14 @@ func tratarAvisoCaronaCancelada(w http.ResponseWriter, r *http.Request, estado *
 	}
 
 	quemAvisou := r.Header.Get(cabecalhoEmpresa)
-	situacao, avisos, err := estado.AvisarCaronaCancelada(corpo.Tx, corpo.CaronaID, quemAvisou)
+	var situacao string
+	var avisos []dominio.Aviso
+	var err error
+	if modoLedger {
+		situacao, avisos, err = estado.AvisarCaronaCanceladaLedger(corpo.Tx, corpo.CaronaID, quemAvisou)
+	} else {
+		situacao, avisos, err = estado.AvisarCaronaCancelada(corpo.Tx, corpo.CaronaID, quemAvisou)
+	}
 	if err != nil {
 		traducao := erroHTTPDeDominio(err)
 		anotar(w, "tx=%s AVISO_CARONA_CANCELADA erro=%s", corpo.Tx, traducao.Codigo)
@@ -421,12 +436,13 @@ func pedidoDoCorpo(r *http.Request, txID string) (dominio.PedidoPreparacao, *err
 	}
 
 	return dominio.PedidoPreparacao{
-		TxID:          txID,
-		Coordenador:   *corpo.Coordenador,
-		Participantes: *corpo.Participantes,
-		Carimbo:       dominio.Carimbo{Lamport: *corpo.Carimbo.Lamport, Empresa: *corpo.Carimbo.Empresa},
-		Passageiro:    dominio.Passageiro{Ref: *corpo.Passageiro.Ref, Nome: *corpo.Passageiro.Nome},
-		Itens:         itens,
+		TxID:           txID,
+		Coordenador:    *corpo.Coordenador,
+		Participantes:  *corpo.Participantes,
+		Carimbo:        dominio.Carimbo{Lamport: *corpo.Carimbo.Lamport, Empresa: *corpo.Carimbo.Empresa},
+		Passageiro:     dominio.Passageiro{Ref: *corpo.Passageiro.Ref, Nome: *corpo.Passageiro.Nome},
+		Itens:          itens,
+		ExigirCarteira: corpo.ExigirCarteira,
 	}, nil
 }
 
@@ -453,15 +469,16 @@ func pernasDeFio(pernas []dominio.Perna) []pernaDeFio {
 	saida := make([]pernaDeFio, 0, len(pernas))
 	for _, p := range pernas {
 		saida = append(saida, pernaDeFio{
-			CaronaID:      p.CaronaID,
-			Empresa:       p.Empresa,
-			MotoristaNome: p.MotoristaNome,
-			De:            p.De,
-			Ate:           p.Ate,
-			Cidades:       p.Cidades,
-			Partida:       p.Partida,
-			Chegada:       p.Chegada,
-			PrecoCentavos: p.PrecoCentavos,
+			CaronaID:          p.CaronaID,
+			Empresa:           p.Empresa,
+			MotoristaNome:     p.MotoristaNome,
+			De:                p.De,
+			Ate:               p.Ate,
+			Cidades:           p.Cidades,
+			Partida:           p.Partida,
+			Chegada:           p.Chegada,
+			PrecoCentavos:     p.PrecoCentavos,
+			MotoristaEndereco: p.MotoristaEndereco,
 		})
 	}
 	return saida
@@ -472,15 +489,16 @@ func pernasDoFio(pernas []pernaDeFio) []dominio.Perna {
 	saida := make([]dominio.Perna, 0, len(pernas))
 	for _, p := range pernas {
 		saida = append(saida, dominio.Perna{
-			CaronaID:      p.CaronaID,
-			Empresa:       p.Empresa,
-			MotoristaNome: p.MotoristaNome,
-			De:            p.De,
-			Ate:           p.Ate,
-			Cidades:       p.Cidades,
-			Partida:       p.Partida,
-			Chegada:       p.Chegada,
-			PrecoCentavos: p.PrecoCentavos,
+			CaronaID:          p.CaronaID,
+			Empresa:           p.Empresa,
+			MotoristaNome:     p.MotoristaNome,
+			De:                p.De,
+			Ate:               p.Ate,
+			Cidades:           p.Cidades,
+			Partida:           p.Partida,
+			Chegada:           p.Chegada,
+			PrecoCentavos:     p.PrecoCentavos,
+			MotoristaEndereco: p.MotoristaEndereco,
 		})
 	}
 	return saida
@@ -498,11 +516,12 @@ func pedidoDeFio(p dominio.PedidoPreparacao) pedidoPreparar {
 	lamport, empresa := p.Carimbo.Lamport, p.Carimbo.Empresa
 	ref, nome := p.Passageiro.Ref, p.Passageiro.Nome
 	return pedidoPreparar{
-		Coordenador:   &coordenador,
-		Participantes: &participantes,
-		Carimbo:       &carimboDeFio{Lamport: &lamport, Empresa: &empresa},
-		Passageiro:    &passageiroDeFio{Ref: &ref, Nome: &nome},
-		Itens:         &itens,
+		Coordenador:    &coordenador,
+		Participantes:  &participantes,
+		Carimbo:        &carimboDeFio{Lamport: &lamport, Empresa: &empresa},
+		Passageiro:     &passageiroDeFio{Ref: &ref, Nome: &nome},
+		Itens:          &itens,
+		ExigirCarteira: p.ExigirCarteira,
 	}
 }
 

@@ -3,15 +3,21 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	_ "time/tzdata" // fusos embutidos no binário: a imagem Alpine não traz tzdata, e sem eles dominio.FusoDasCidades cairia no deslocamento fixo.
 
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
+
 	"vaijunto/internal/dominio"
 	"vaijunto/internal/federacao"
+	"vaijunto/internal/ledger"
 	"vaijunto/internal/persistencia"
 	"vaijunto/internal/servidor"
 	"vaijunto/internal/transacao"
@@ -33,6 +39,11 @@ func main() {
 	prazoDuvida := flag.Duration("prazo-duvida", 10*time.Second, "tempo em PREPARADO antes de o participante consultar o coordenador (D41, seção 9.4)")
 	prazoConsulta := flag.Duration("prazo-consulta", 3*time.Second, "intervalo entre as consultas de um participante em dúvida (D41, seção 9.4)")
 	auditoria := flag.Bool("auditoria", false, "expõe GET /auditoria com o estado completo desta empresa (seção 11.2); só para os testes, desligada por padrão")
+	ledgerURLs := flag.String("ledger", "", "nós do ledger, em ordem de preferência, separados por vírgula; vazio = modo P2, sem pagamento nem reputação (D54)")
+	enderecoContrato := flag.String("contrato", "", "endereço do contrato Consorcio; obrigatório com --ledger")
+	caminhoChaveEmpresa := flag.String("chave-empresa", "", "arquivo com a chave da conta operadora desta empresa no ledger (D47); obrigatório com --ledger")
+	prazoLedger := flag.Duration("prazo-ledger", 10*time.Second, "espera máxima por um recibo do ledger (D41 estendida)")
+	intervaloConclusao := flag.Duration("intervalo-conclusao", 10*time.Second, "período da tarefa que chama concluir nas viagens já chegadas (seção 6.6)")
 	flag.Parse()
 
 	// Sem default de propósito: uma empresa que sobe com o nome de outra
@@ -113,6 +124,31 @@ func main() {
 		log.Printf("servidor: log %s aberto, %d registros reaplicados, relógio de Lamport em %d", *caminhoLog, len(registros), relogio.Agora())
 	}
 
+	// Ledger (D54): nil continua modo P2 exatamente como antes desta seção
+	// inteira. Com --ledger, a conta operadora desta empresa (D47) é a única
+	// coisa que fala com o contrato a partir daqui; o servidor nunca vê a
+	// chave de um usuário (regra 9).
+	var ledgerCliente *ledger.Ledger
+	if *ledgerURLs != "" {
+		if *enderecoContrato == "" {
+			log.Fatalf("servidor: --contrato é obrigatório com --ledger")
+		}
+		if *caminhoChaveEmpresa == "" {
+			log.Fatalf("servidor: --chave-empresa é obrigatório com --ledger")
+		}
+		chaveOperadora, err := crypto.LoadECDSA(*caminhoChaveEmpresa)
+		if err != nil {
+			log.Fatalf("servidor: --chave-empresa %s: %v", *caminhoChaveEmpresa, err)
+		}
+		ctxLedger, cancelarLedger := context.WithTimeout(context.Background(), *prazoLedger)
+		ledgerCliente, err = ledger.Novo(ctxLedger, strings.Split(*ledgerURLs, ","), common.HexToAddress(*enderecoContrato), chaveOperadora, *prazoLedger)
+		cancelarLedger()
+		if err != nil {
+			log.Fatalf("servidor: ledger: %v", err)
+		}
+		log.Printf("servidor: ledger ligado (D54): contrato %s, nós %s", *enderecoContrato, *ledgerURLs)
+	}
+
 	// Config única para as três pontas da pilha REST: assim o servidor HTTP, o
 	// cliente da federação e a busca de uma empresa compartilham
 	// obrigatoriamente o mesmo relógio e a mesma lista de pares. Dois relógios
@@ -122,18 +158,30 @@ func main() {
 	// chamada local do coordenador quando esta empresa é dona de algum trecho
 	// (D21; seção 7.1, passo 5).
 	participante := transacao.NovoParticipante(estado, falha)
+	if ledgerCliente != nil {
+		participante.UsarLedger(ledgerCliente, *prazoLedger)
+	}
 
 	// O entregador é o outbox da D39 (seção 4.7): quem leva os avisos de
 	// cancelamento a quem falta, repetindo até confirmar, mesmo que o destino
 	// esteja fora do ar agora. Nasce sem rede, porque o cliente HTTP ainda não
 	// existe neste ponto do boot; UsarRede o injeta logo abaixo, no mesmo
 	// padrão de dominio.Estado.UsarLog/UsarRelogio.
-	entregador := transacao.NovoEntregador(transacao.ConfigEntregador{
+	cfgEntregador := transacao.ConfigEntregador{
 		Empresa:      *empresa,
 		Estado:       estado,
 		Falha:        falha,
 		PrazoEntrega: *prazoFase2,
-	})
+	}
+	// cfgEntregador.Ledger só recebe um *ledger.Ledger de verdade: um nil
+	// típico dentro da interface Ledger não seria mais nil para quem compara
+	// ela (regra do Go), e os `if en.ledger != nil` do pacote transacao
+	// quebrariam no modo P2.
+	if ledgerCliente != nil {
+		cfgEntregador.Ledger = ledgerCliente
+		cfgEntregador.PrazoLedger = *prazoLedger
+	}
+	entregador := transacao.NovoEntregador(cfgEntregador)
 
 	cfgREST := federacao.Config{
 		Empresa: *empresa,
@@ -150,6 +198,7 @@ func main() {
 		Falha:        falha,
 		Auditoria:    *auditoria,
 		Entregador:   entregador,
+		ModoLedger:   ledgerCliente != nil,
 	}
 	if *logOperacoes {
 		cfgREST.Registro = federacao.NovoRegistro(os.Stderr, *empresa)
@@ -167,7 +216,7 @@ func main() {
 	// O coordenador é o lado que decide do 2PC (seção 7.1). Recebe a rede para
 	// falar com os pares e o votante local para a própria empresa, que é
 	// chamada direto, sem HTTP contra si mesma.
-	coordenador := transacao.NovoCoordenador(transacao.ConfigCoordenador{
+	cfgCoordenador := transacao.ConfigCoordenador{
 		Empresa:      *empresa,
 		Estado:       estado,
 		Relogio:      relogio,
@@ -179,7 +228,13 @@ func main() {
 		PrazoVotacao: *prazoVotacao,
 		PrazoAguarde: *prazoAguarde,
 		PrazoFase2:   *prazoFase2,
-	})
+	}
+	if ledgerCliente != nil {
+		cfgCoordenador.Ledger = ledgerCliente
+		cfgCoordenador.PrazoLedger = *prazoLedger
+		cfgCoordenador.IntervaloConclusao = *intervaloConclusao
+	}
+	coordenador := transacao.NovoCoordenador(cfgCoordenador)
 
 	// O terminador é o lado em dúvida do 2PC (D38, seção 9.4): o que devolve um
 	// assento cujo coordenador nunca mandou a decisão. Recebe a mesma rede do
@@ -231,6 +286,17 @@ func main() {
 	avisosPendentes := entregador.Recuperar()
 	log.Printf("servidor: recuperação: %d reserva(s) com a fase 2 a retomar, %d participação(ões) em PREPARADO com o prazo de dúvida armado, %d aviso(s) no outbox a entregar",
 		retomadas, emDuvida, avisosPendentes)
+
+	// Seção 6.5: a recuperação do ledger só existe com --ledger. Estorna
+	// pedido registrado sem decisão, reconcilia reserva ativa cujo ledger já
+	// decidiu, e entrega os avisos recém-criados pelo mesmo entregador de
+	// sempre.
+	if ledgerCliente != nil {
+		estornados, reconciliadas, avisosLedger := coordenador.RecuperarLedger(context.Background())
+		entregador.Enfileirar(avisosLedger)
+		log.Printf("servidor: recuperação do ledger: %d pedido(s) estornado(s), %d reserva(s) reconciliada(s)",
+			estornados, reconciliadas)
+	}
 
 	// A porta dos pares roda em sua própria goroutine, e a dos clientes
 	// continua na principal. Se a porta dos pares cai, o processo cai: um

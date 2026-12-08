@@ -36,6 +36,12 @@ type Entregador struct {
 	mu   sync.Mutex
 	rede Rede
 
+	// ledger é nil no modo P2 (D54): o switch de entregar só o usa para os
+	// três tipos de aviso LEDGER_* (seção 6.4 do PROJETO_P3.md), que só
+	// existem com --ledger.
+	ledger      Ledger
+	prazoLedger time.Duration
+
 	// base encerra as entregas em voo. Ver Parar.
 	base     context.Context
 	encerrar context.CancelFunc
@@ -57,6 +63,12 @@ type ConfigEntregador struct {
 	// Falha é o injetor de pontos de falha desta instância (D31, seção 9.5).
 	// Nil desliga todos os pontos, que é o padrão de toda execução normal.
 	Falha *Injetor
+
+	// Ledger é nil no modo P2 (D54). Com --ledger, é o *ledger.Ledger desta
+	// empresa (ou um substituto nos testes).
+	Ledger Ledger
+	// PrazoLedger é o prazo de cada chamada ao contrato (D41 estendida).
+	PrazoLedger time.Duration
 }
 
 const prazoEntregaPadrao = 2 * time.Second
@@ -73,9 +85,14 @@ func NovoEntregador(cfg ConfigEntregador) *Entregador {
 		rede:         cfg.Rede,
 		falha:        cfg.Falha,
 		prazoEntrega: cfg.PrazoEntrega,
+		ledger:       cfg.Ledger,
+		prazoLedger:  cfg.PrazoLedger,
 	}
 	if en.prazoEntrega <= 0 {
 		en.prazoEntrega = prazoEntregaPadrao
+	}
+	if en.prazoLedger <= 0 {
+		en.prazoLedger = prazoLedgerPadrao
 	}
 	en.base, en.encerrar = context.WithCancel(context.Background())
 	return en
@@ -146,6 +163,8 @@ func (en *Entregador) entregar(a dominio.Aviso) {
 			_, err = en.cancelar(ctx, rede, a.Destino, a.TxID)
 		case dominio.AvisoCaronaCancelada:
 			_, err = rede.AvisarCaronaCancelada(ctx, a.Destino, a.TxID, a.CaronaID)
+		case dominio.AvisoLedgerVincular, dominio.AvisoLedgerEstornar, dominio.AvisoLedgerCancelarPorCarona:
+			err = entregarAoLedger(ctx, en.ledger, en.estado, a)
 		}
 		cancelar()
 		if err == nil {

@@ -295,7 +295,8 @@ Fase 1 do 2PC (`PROJETO_P2.md`, seção 7.2).
   "participantes": ["vaijunto", "rotacapixaba", "rotafluminense"],
   "carimbo": {"lamport": 41, "empresa": "vaijunto"},
   "passageiro": {"ref": "vaijunto:maria", "nome": "Maria Souza"},
-  "itens": [{"carona_id": "rotacapixaba:car-1", "de": 0, "ate": 2}]
+  "itens": [{"carona_id": "rotacapixaba:car-1", "de": 0, "ate": 2}],
+  "exigir_carteira": true
 }
 ```
 
@@ -305,6 +306,7 @@ Fase 1 do 2PC (`PROJETO_P2.md`, seção 7.2).
 | `participantes` | Todas as empresas da transação, incluindo quem recebe. É a lista usada na terminação cooperativa (D38) |
 | `carimbo` | Carimbo da transação; o mesmo em todas as tentativas da reserva (D36) |
 | `itens` | Só pernas de caronas de quem recebe, não vazio |
+| `exigir_carteira` | **Aditivo (P3, D50).** Ausente ou `false`: modo P2 (D54), inalterado. `true`: a reserva tem ledger, e uma perna cujo motorista não registrou carteira vira `NAO` com `MOTORISTA_SEM_CARTEIRA` (seção 5.2) em vez de `SIM` |
 
 **Resposta `200` — três formas:**
 
@@ -568,6 +570,7 @@ Respostas `200` do `preparar`.
 | `CARONA_CANCELADA` | Carona cancelada | `CARONA_CANCELADA` |
 | `ITINERARIO_INVALIDO` | Índices fora da rota ou `de ≥ ate` | `ITINERARIO_INVALIDO` |
 | `TRANSACAO_ABORTADA` | A transação já foi abortada aqui, inclusive por veto | `EMPRESA_INDISPONIVEL`: só acontece quando a rede atrasou a ponto de alguém consultar antes do `preparar` chegar |
+| `MOTORISTA_SEM_CARTEIRA` | Com ledger (D50), o motorista da perna não tem endereço registrado | `EMPRESA_INDISPONIVEL`: nasce num participante remoto e vira abort pelo coordenador, igual aos demais motivos deste grupo |
 
 Quando a votação termina por prazo, o coordenador responde
 `EMPRESA_INDISPONIVEL` se alguma empresa não respondeu, ou `DISPUTA_PERDIDA` se

@@ -30,6 +30,7 @@ func NovoEstado(empresa string) *Estado {
 		emAndamento:         make(map[string]bool),
 		transacoesEmVotacao: make(map[string]bool),
 		outbox:              make(map[string]*Aviso),
+		pedidosRegistrados:  make(map[string]bool),
 		log:                 NovaLogMemoria(),
 		lamport:             relogioParado,
 	}
@@ -153,7 +154,21 @@ func (e *Estado) CaronasNaJanela(desde, ate time.Time) []CaronaBusca {
 func (e *Estado) CancelarCarona(caronaID, motoristaID string, agora time.Time) (int, []Aviso, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return cancelarCarona(e, caronaID, motoristaID, agora)
+	return cancelarCarona(e, caronaID, motoristaID, agora, false)
+}
+
+// CancelarCaronaLedger é o CancelarCarona do modo ledger (D54): a mesma
+// cascata, mas cada reserva que esta empresa decide localmente também
+// recebe o aviso LEDGER_CANCELAR_POR_CARONA (seção 7.2 do PROJETO_P3.md), que
+// o outbox entrega ao contrato.
+//
+// Método separado, e não um parâmetro em CancelarCarona: a assinatura do P2
+// não muda (D54), e nenhum teste ou chamador existente precisa saber que o
+// modo ledger existe.
+func (e *Estado) CancelarCaronaLedger(caronaID, motoristaID string, agora time.Time) (int, []Aviso, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return cancelarCarona(e, caronaID, motoristaID, agora, true)
 }
 
 // Empresa devolve o identificador desta empresa (D27).
@@ -201,7 +216,22 @@ func (e *Estado) LiberarReservaEmAndamento(passageiroID string) {
 func (e *Estado) ConfirmarReserva(txID, passageiroID string, participantes []string, itens []ItemReserva, pernas []Perna, agora time.Time) (Reserva, Itinerario, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return confirmarReserva(e, txID, passageiroID, participantes, itens, pernas, agora)
+	r, it, _, err := confirmarReserva(e, txID, passageiroID, "", participantes, itens, pernas, agora)
+	return r, it, err
+}
+
+// ConfirmarReservaLedger é o ConfirmarReserva do modo ledger (D54): o mesmo
+// ponto de commit, vinculado ao pedido pedidoID bloqueado no contrato
+// (D50). Devolve também o aviso LEDGER_VINCULAR recém-criado, na mesma
+// seção crítica da decisão (seção 6.1 do PROJETO_P3.md), para quem chamou
+// entregá-lo fora do lock (regra 2).
+//
+// Método separado, e não um parâmetro em ConfirmarReserva, pelo mesmo
+// motivo de CancelarCaronaLedger: a assinatura do P2 não muda (D54).
+func (e *Estado) ConfirmarReservaLedger(txID, passageiroID, pedidoID string, participantes []string, itens []ItemReserva, pernas []Perna, agora time.Time) (Reserva, Itinerario, *Aviso, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return confirmarReserva(e, txID, passageiroID, pedidoID, participantes, itens, pernas, agora)
 }
 
 // ConcluirReserva grava CONCLUIDA: a fase 2 terminou e todos os participantes
@@ -238,7 +268,18 @@ func (e *Estado) ReservasDoPassageiro(passageiroID string, incluirCanceladas boo
 func (e *Estado) CancelarReserva(reservaID, passageiroID string, agora time.Time) ([]Aviso, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return cancelarReserva(e, reservaID, passageiroID, agora)
+	return cancelarReserva(e, reservaID, passageiroID, agora, false)
+}
+
+// CancelarReservaLedger é o CancelarReserva do modo ledger (D54): o prazo do
+// passageiro não é verificado aqui — o contrato já decidiu (D52), e quem
+// chama só repassa o sucesso do ledger.Cancelar (seção 7.1 do
+// PROJETO_P3.md). Método separado pelo mesmo motivo de
+// CancelarCaronaLedger: a assinatura do P2 não muda.
+func (e *Estado) CancelarReservaLedger(reservaID, passageiroID string) ([]Aviso, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return cancelarReserva(e, reservaID, passageiroID, time.Time{}, true)
 }
 
 // CancelarParticipacao aplica a decisão de cancelar no lado do dono dos
@@ -257,7 +298,75 @@ func (e *Estado) CancelarParticipacao(txID string) (Situacao, error) {
 func (e *Estado) AvisarCaronaCancelada(txID, caronaID, quemAvisou string) (string, []Aviso, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return avisarCaronaCancelada(e, txID, caronaID, quemAvisou)
+	return avisarCaronaCancelada(e, txID, caronaID, quemAvisou, false)
+}
+
+// AvisarCaronaCanceladaLedger é o AvisarCaronaCancelada do modo ledger
+// (D54): a reserva que esta empresa decide também recebe o aviso
+// LEDGER_CANCELAR_POR_CARONA (seção 7.2 do PROJETO_P3.md). Método separado
+// pelo mesmo motivo de CancelarCaronaLedger.
+func (e *Estado) AvisarCaronaCanceladaLedger(txID, caronaID, quemAvisou string) (string, []Aviso, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return avisarCaronaCancelada(e, txID, caronaID, quemAvisou, true)
+}
+
+// RegistrarCarteira grava CARTEIRA_REGISTRADA e associa o endereço ao
+// usuário (D47; seção 8.1 do PROJETO_P3.md). O REGISTRAR_CARTEIRA pelo TCP é
+// da fase P3-4; nesta fase os testes chamam este método direto, simulando
+// o efeito do registro já aceito pelo contrato.
+func (e *Estado) RegistrarCarteira(usuarioID, endereco string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return registrarCarteira(e, usuarioID, endereco)
+}
+
+// RegistrarPedidoLedger grava PEDIDO_REGISTRADO com fsync, antes de o
+// coordenador retransmitir o bloquear ao ledger (D50, exceção à D23; seção
+// 6.1 do PROJETO_P3.md): se ele cair antes de decidir, a recuperação da
+// seção 6.5 sabe que há um pedido possivelmente bloqueado para estornar.
+func (e *Estado) RegistrarPedidoLedger(pedidoID string, valorCentavos int, coordenador string, assinatura []byte) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return registrarPedidoLedger(e, pedidoID, valorCentavos, coordenador, assinatura)
+}
+
+// AvisoLedgerEstornar grava o aviso LEDGER_ESTORNAR e resolve a pendência
+// de pedidoID em PedidosLedgerPendentes (D50): todo caminho de abort do
+// RESERVAR com ledger passa por aqui — falha do bloquear, falta de
+// unanimidade, validação do coordenador ou falha no commit (seção 6.1 e 6.2
+// do PROJETO_P3.md) —, e é por isso que ele nunca mexe nos assentos: nenhum
+// foi tocado antes do commit.
+func (e *Estado) AvisoLedgerEstornar(pedidoID string) (Aviso, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	a, err := registrarAviso(e, DestinoLedger, AvisoLedgerEstornar, "", "", pedidoID)
+	if err != nil {
+		return Aviso{}, err
+	}
+	return a.copia(), nil
+}
+
+// PedidosLedgerPendentes devolve, depois do replay, os pedidoID com
+// PEDIDO_REGISTRADO e sem decisão — o abort presumido do ledger (D50; seção
+// 6.5 do PROJETO_P3.md). O boot estorna cada um com AvisoLedgerEstornar.
+func (e *Estado) PedidosLedgerPendentes() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return pedidosLedgerPendentes(e)
+}
+
+// ReconciliarCancelamentoLedger é a terceira linha da recuperação da seção
+// 6.5 do PROJETO_P3.md: uma reserva ativa cuja viagem já está CANCELADO no
+// ledger (por exemplo, o coordenador caiu entre o recibo do cancelar e a
+// gravação de CANCELAMENTO_DECIDIDO). O ledger é a autoridade (D52); esta
+// função só aplica localmente uma decisão que ele já tomou. Devolve os
+// avisos recém-criados, ou (nil, nil) se a reserva já estava inativa ou era
+// desconhecida.
+func (e *Estado) ReconciliarCancelamentoLedger(txID string) ([]Aviso, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return reconciliarCancelamentoLedger(e, txID)
 }
 
 // AvisosPendentes devolve os avisos do outbox ainda não entregues (D39),
@@ -380,6 +489,23 @@ func (e *Estado) ReservasNaoConcluidas() []Reserva {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return reservasNaoConcluidas(e)
+}
+
+// ReservasLedgerAtivas devolve as reservas ativas com ledger, para a
+// reconciliação do boot (seção 6.5 do PROJETO_P3.md).
+func (e *Estado) ReservasLedgerAtivas() []Reserva {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return reservasLedgerAtivas(e)
+}
+
+// ReservasParaConcluir devolve as reservas com ledger cujo itinerário já
+// chegou (seção 6.6 do PROJETO_P3.md), para a tarefa periódica do
+// coordenador chamar `concluir`.
+func (e *Estado) ReservasParaConcluir(agora time.Time) []Reserva {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return reservasParaConcluir(e, agora)
 }
 
 // Participacao devolve uma cópia da participação de uma transação, se ela

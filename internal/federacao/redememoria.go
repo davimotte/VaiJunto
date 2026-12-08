@@ -45,7 +45,10 @@ type RedeEmMemoria struct {
 	// cfg.Entregador.Enfileirar depois de decidir.
 	estados      map[string]*dominio.Estado
 	entregadores map[string]*transacao.Entregador
-	atraso       map[string]time.Duration
+	// modoLedger — aditivo (P3, D50): igual a Config.ModoLedger da borda
+	// HTTP, mas para a rede em memória dos testes.
+	modoLedger map[string]bool
+	atraso     map[string]time.Duration
 	particoes    map[parDeEmpresas]bool
 	perdas       map[chaveDePerda]int
 	gancho       func(Chamada)
@@ -92,6 +95,7 @@ func NovaRedeEmMemoria() *RedeEmMemoria {
 		participantes: make(map[string]*transacao.Participante),
 		estados:       make(map[string]*dominio.Estado),
 		entregadores:  make(map[string]*transacao.Entregador),
+		modoLedger:    make(map[string]bool),
 		atraso:        make(map[string]time.Duration),
 		particoes:     make(map[parDeEmpresas]bool),
 		perdas:        make(map[chaveDePerda]int),
@@ -115,6 +119,14 @@ func (h *RedeEmMemoria) RegistrarFederacao(empresa string, estado *dominio.Estad
 	defer h.mu.Unlock()
 	h.estados[empresa] = estado
 	h.entregadores[empresa] = entregador
+}
+
+// RegistrarModoLedger marca empresa como rodando em modo ledger (D54), para
+// que redeDe.AvisarCaronaCancelada chame AvisarCaronaCanceladaLedger nela.
+func (h *RedeEmMemoria) RegistrarModoLedger(empresa string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.modoLedger[empresa] = true
 }
 
 // De devolve a rede do ponto de vista de uma empresa, equivalente ao Cliente
@@ -254,12 +266,20 @@ func (r redeDe) AvisarCaronaCancelada(ctx context.Context, destino, txID, carona
 
 	r.hub.mu.Lock()
 	estado := r.hub.estados[destino]
+	modoLedger := r.hub.modoLedger[destino]
 	r.hub.mu.Unlock()
 	if estado == nil {
 		return "", fmt.Errorf("%w: %q sem Estado registrado na rede em memória", ErrParDesconhecido, destino)
 	}
 
-	situacao, avisos, erroDominio := estado.AvisarCaronaCancelada(txID, caronaID, r.empresa)
+	var situacao string
+	var avisos []dominio.Aviso
+	var erroDominio error
+	if modoLedger {
+		situacao, avisos, erroDominio = estado.AvisarCaronaCanceladaLedger(txID, caronaID, r.empresa)
+	} else {
+		situacao, avisos, erroDominio = estado.AvisarCaronaCancelada(txID, caronaID, r.empresa)
+	}
 	if erroDominio != nil {
 		return "", erroDeBorda(erroHTTPDeDominio(erroDominio))
 	}

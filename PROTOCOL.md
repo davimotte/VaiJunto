@@ -698,6 +698,10 @@ vazio, porque a seção 2.2 exige o campo em toda resposta.
 | `DISPUTA_PERDIDA` | Outra reserva levou o assento disputado, nas três tentativas (D36) | `{}` |
 | `CARONA_EM_TRANSACAO` | A carona tem alguma transação em `PREPARADO`; cancelar não pode abortar quem já votou SIM (D39, seção 10.2 do `PROJETO_P2.md`) | `{}` |
 | `ERRO_INTERNO` | Falha inesperada | `{}` |
+| `CARTEIRA_NAO_REGISTRADA` | **Aditivo (P3, chega às operações da v3 na fase P3-4).** Com ledger (D50), o passageiro do `RESERVAR` não tem carteira registrada | `{}` |
+| `SALDO_INSUFICIENTE` | **Aditivo (P3).** Com ledger, o `bloquear` ou o `cancelar` reverteram por falta de saldo | `{}` |
+| `ASSINATURA_INVALIDA` | **Aditivo (P3).** Com ledger, o contrato recusou a assinatura de uma mensagem do cliente | `{}` |
+| `LEDGER_INDISPONIVEL` | **Aditivo (P3).** Com ledger, nenhum nó respondeu dentro do prazo (D41 estendida) | `{}` |
 
 Os três com conteúdo são os que o cliente precisa para montar uma mensagem
 acionável: qual trecho esgotou, qual reserva ocupa o período, e de que partida o

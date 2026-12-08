@@ -37,11 +37,12 @@ const (
 	// votoAguarde não é motivo de NÃO: é a terceira forma de voto da seção
 	// 4.3. Entra nesta lista porque a tabela abaixo é indexada por código, e
 	// votoDoParticipante o reconhece antes de montar o NÃO.
-	votoAguarde               = string(transacao.VotoAguarde)
-	motivoCaronaNaoEncontrada = transacao.MotivoCaronaNaoEncontrada
-	motivoCaronaCancelada     = transacao.MotivoCaronaCancelada
-	motivoItinerarioInvalido  = transacao.MotivoItinerarioInvalido
-	motivoTransacaoAbortada   = transacao.MotivoTransacaoAbortada
+	votoAguarde                = string(transacao.VotoAguarde)
+	motivoCaronaNaoEncontrada  = transacao.MotivoCaronaNaoEncontrada
+	motivoCaronaCancelada      = transacao.MotivoCaronaCancelada
+	motivoItinerarioInvalido   = transacao.MotivoItinerarioInvalido
+	motivoTransacaoAbortada    = transacao.MotivoTransacaoAbortada
+	motivoMotoristaSemCarteira = transacao.MotivoMotoristaSemCarteira
 )
 
 // erroHTTP é o destino de um erro na borda REST: o status e o código que vão
@@ -94,6 +95,14 @@ var traducaoErros = map[error]erroHTTP{
 	// A transação já foi abortada aqui, inclusive por veto (D38). É voto NÃO, e
 	// não erro: o participante processou o PREPARAR e respondeu que não vai dar.
 	dominio.ErrTransacaoAbortada: {http.StatusOK, motivoTransacaoAbortada, "A transação já foi abortada neste participante."},
+	// D50, seção 6.3 do PROJETO_P3.md: com ledger, uma perna cujo motorista
+	// não registrou carteira não pode compor a reserva — o escrow não teria
+	// a quem pagar.
+	dominio.ErrMotoristaSemCarteira: {http.StatusOK, motivoMotoristaSemCarteira, "O motorista desta carona não tem carteira registrada no ledger."},
+	// D50, seção 6.1, passo 1: nasce no coordenador antes do PREPARAR, nunca
+	// atravessa a borda REST. Entra aqui pelo mesmo critério de
+	// ErrNaoCoordenador: cobertura do teste, código genérico se um dia vazar.
+	dominio.ErrCarteiraNaoRegistrada: {http.StatusInternalServerError, codigoErroInterno, "Falha inesperada: falta de carteira do passageiro é decidida pelo coordenador."},
 
 	// 2. Erros HTTP.
 	//

@@ -16,6 +16,13 @@ type Usuario struct {
 	Senha   string
 	Nome    string
 	Perfil  string // "MOTORISTA" ou "PASSAGEIRO"
+
+	// Endereco é o endereço no ledger (hex "0x…"), vazio até o usuário
+	// registrar a carteira (CARTEIRA_REGISTRADA, D47; seção 8.1 do
+	// PROJETO_P3.md). Fica como string, e não como um tipo do go-ethereum: o
+	// domínio não importa o ledger (regra 8 do CLAUDE.md), e quem converte
+	// para common.Address é a camada 5.
+	Endereco string
 }
 
 // Carona é uma oferta de um motorista, com as paradas e os horários que ele
@@ -74,6 +81,12 @@ type Reserva struct {
 	// recebimento do CONFIRMAR, isto é, quando a fase 2 terminou (seção 7.1,
 	// passo 9).
 	Concluida bool
+
+	// PedidoID é o identificador do bloqueio no ledger (D50), vazio no modo
+	// P2 (D54). É com ele que o cancelamento pelo passageiro soube qual
+	// pedido estornar antes de o contrato existir; depois do VINCULADO, quem
+	// identifica a viagem no contrato é o próprio ID da reserva (== TxID).
+	PedidoID string
 }
 
 // TipoAviso é o tipo de uma entrada do outbox (D39; seção 4.7 da API).
@@ -87,7 +100,18 @@ const (
 	// reserva atingida: a carona caiu, cancele o itinerário inteiro
 	// (seção 10.2, D29).
 	AvisoCaronaCancelada TipoAviso = "CARONA_CANCELADA"
+
+	// Os três avisos do ledger (D50, seção 6.4 do PROJETO_P3.md), todos com
+	// Destino == "ledger": o Entregador os entrega a internal/ledger, em vez
+	// de a um par do consórcio.
+	AvisoLedgerVincular          TipoAviso = "LEDGER_VINCULAR"
+	AvisoLedgerEstornar          TipoAviso = "LEDGER_ESTORNAR"
+	AvisoLedgerCancelarPorCarona TipoAviso = "LEDGER_CANCELAR_POR_CARONA"
 )
+
+// DestinoLedger é o Destino de todo Aviso cujo Tipo é um dos três acima: o
+// outbox os entrega ao ledger, nunca a um par do consórcio (seção 6.4).
+const DestinoLedger = "ledger"
 
 // Aviso é uma entrada do outbox: um fato que esta empresa já decidiu e que
 // precisa chegar a outra, de forma confiável, sem que ninguém possa recusá-lo
@@ -100,7 +124,13 @@ type Aviso struct {
 	Destino  string
 	Tipo     TipoAviso
 	TxID     string
-	CaronaID string // só usado quando Tipo == AvisoCaronaCancelada
+	CaronaID string // só usado quando Tipo == AvisoCaronaCancelada ou AvisoLedgerCancelarPorCarona
+
+	// PedidoID identifica o bloqueio no ledger para AvisoLedgerEstornar, que
+	// nasce **antes** de existir reserva ou TxID (o abort acontece ainda na
+	// votação). Os outros dois avisos do ledger acham o que precisam pelo
+	// TxID, na Reserva já gravada (D50; seção 6.4 do PROJETO_P3.md).
+	PedidoID string
 }
 
 // copia devolve uma cópia do aviso. Os campos são todos valor, mas a função
@@ -171,6 +201,15 @@ type Estado struct {
 	// precisa sobreviver a um reboot (seção 9.3: "aviso no outbox → retoma o
 	// envio").
 	outbox map[string]*Aviso
+	// pedidosRegistrados são os pedidoID do ledger com PEDIDO_REGISTRADO
+	// gravado e ainda sem decisão (D50, seção 6.1 do PROJETO_P3.md): saem do
+	// mapa quando a decisão sai (DECISAO_CONFIRMAR com este pedido_id) ou
+	// quando o abort é registrado (AVISO_REGISTRADO LEDGER_ESTORNAR). O que
+	// sobra depois do replay são pedidos que o coordenador bloqueou e nunca
+	// decidiu — a recuperação da seção 6.5 os estorna. **Vai ao log**
+	// (PEDIDO_REGISTRADO), pelo mesmo motivo do outbox: precisa sobreviver a
+	// um reboot, porque é exatamente aí que a exceção à D23 (D50) importa.
+	pedidosRegistrados map[string]bool
 	// log recebe cada mudança ANTES de ela ser aplicada (D22, regra 3). Nunca
 	// é nil: os construtores começam com LogMemoria e o servidor troca por
 	// arquivo com UsarLog. seq numera os registros (seção 4.8).

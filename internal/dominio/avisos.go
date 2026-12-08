@@ -40,20 +40,76 @@ func gerarIDAviso(e *Estado) (string, error) {
 // no outbox em memória (regra 3): nenhum aviso existe para quem chama antes
 // de estar em disco, e é esse par — gravar, depois aplicar — que o ponto de
 // falha aviso-apos-registrar (TF8) prova sobreviver a uma queda.
-func registrarAviso(e *Estado, destino string, tipo TipoAviso, txID, caronaID string) (*Aviso, error) {
+//
+// pedidoID só vale para AvisoLedgerEstornar (D50; seção 6.4 do
+// PROJETO_P3.md); os demais tipos passam "".
+func registrarAviso(e *Estado, destino string, tipo TipoAviso, txID, caronaID, pedidoID string) (*Aviso, error) {
 	id, err := gerarIDAviso(e)
 	if err != nil {
 		return nil, err
 	}
 	if err := gravar(e, tipoAvisoRegistrado, dadosAvisoRegistrado{
-		ID: id, Destino: destino, Tipo: string(tipo), Tx: txID, CaronaID: caronaID,
+		ID: id, Destino: destino, Tipo: string(tipo), Tx: txID, CaronaID: caronaID, PedidoID: pedidoID,
 	}); err != nil {
 		return nil, err
 	}
 
-	aviso := &Aviso{ID: id, Destino: destino, Tipo: tipo, TxID: txID, CaronaID: caronaID}
+	aviso := &Aviso{ID: id, Destino: destino, Tipo: tipo, TxID: txID, CaronaID: caronaID, PedidoID: pedidoID}
 	e.outbox[id] = aviso
+	if tipo == AvisoLedgerEstornar && pedidoID != "" {
+		// D50: o próprio registro do aviso resolve a pendência do pedido —
+		// o abort de um pedido do ledger está decidido assim que o aviso de
+		// estorno está em disco, mesmo que a entrega ainda não tenha
+		// acontecido (ela é retomada pelo outbox, seção 6.4).
+		delete(e.pedidosRegistrados, pedidoID)
+	}
 	return aviso, nil
+}
+
+// registrarCarteira grava CARTEIRA_REGISTRADA com fsync e associa o
+// endereço ao usuário (D47; seção 8.1 do PROJETO_P3.md). Nesta fase o
+// REGISTRAR_CARTEIRA por TCP ainda não existe (fica para a P3-4): é chamada
+// direta, pelos testes, que simula o efeito do registro já aceito pelo
+// contrato.
+func registrarCarteira(e *Estado, usuarioID, endereco string) error {
+	u, existe := e.usuarios[usuarioID]
+	if !existe {
+		return fmt.Errorf("%w: %q", ErrCredenciaisInvalidas, usuarioID)
+	}
+	if err := gravar(e, tipoCarteiraRegistrada, dadosCarteiraRegistrada{Usuario: usuarioID, Endereco: endereco}); err != nil {
+		return err
+	}
+	u.Endereco = endereco
+	return nil
+}
+
+// registrarPedidoLedger grava PEDIDO_REGISTRADO com fsync, a exceção à D23
+// que a D50 introduz: o coordenador precisa saber, numa queda antes de
+// decidir, que há um pedido possivelmente bloqueado para estornar (seção
+// 6.1 e 6.5 do PROJETO_P3.md).
+func registrarPedidoLedger(e *Estado, pedidoID string, valorCentavos int, coordenador string, assinatura []byte) error {
+	if e.pedidosRegistrados[pedidoID] {
+		return fmt.Errorf("%w: pedido %q já registrado", ErrViolacaoProtocolo, pedidoID)
+	}
+	if err := gravar(e, tipoPedidoRegistrado, dadosPedidoRegistrado{
+		PedidoID: pedidoID, ValorCentavos: valorCentavos, Coordenador: coordenador, Assinatura: assinatura,
+	}); err != nil {
+		return err
+	}
+	e.pedidosRegistrados[pedidoID] = true
+	return nil
+}
+
+// pedidosLedgerPendentes devolve, ordenados, os pedidoID com
+// PEDIDO_REGISTRADO e sem decisão — o que a recuperação da seção 6.5 precisa
+// estornar depois do replay.
+func pedidosLedgerPendentes(e *Estado) []string {
+	lista := make([]string, 0, len(e.pedidosRegistrados))
+	for id := range e.pedidosRegistrados {
+		lista = append(lista, id)
+	}
+	sort.Strings(lista)
+	return lista
 }
 
 // avisoEntregue grava AVISO_ENTREGUE e retira o aviso do outbox: o destino
@@ -94,7 +150,11 @@ func avisosPendentes(e *Estado) []Aviso {
 //
 // Devolve a situação da reserva ("CANCELADA") e os avisos recém-criados, que
 // quem chamou entrega fora do lock.
-func avisarCaronaCancelada(e *Estado, txID, caronaID, quemAvisou string) (string, []Aviso, error) {
+// ledgerAtivo é true quando este servidor roda com --ledger: a reserva
+// atingida também recebe o aviso LEDGER_CANCELAR_POR_CARONA (seção 7.2 do
+// PROJETO_P3.md), igual à cascata local de cancelarCarona — o avisado
+// decide pela sua própria configuração, não pela de quem avisou.
+func avisarCaronaCancelada(e *Estado, txID, caronaID, quemAvisou string, ledgerAtivo bool) (string, []Aviso, error) {
 	coordenador, err := EmpresaDoID(txID)
 	if err != nil || coordenador != e.empresa {
 		return "", nil, fmt.Errorf("%w: %q não é coordenada por %q", ErrNaoCoordenador, txID, e.empresa)
@@ -114,27 +174,13 @@ func avisarCaronaCancelada(e *Estado, txID, caronaID, quemAvisou string) (string
 		return "CANCELADA", nil, nil
 	}
 
-	if err := gravar(e, tipoCancelamentoDecidido, dadosCancelamentoDecidido{Tx: txID}); err != nil {
+	caronaLedger := ""
+	if ledgerAtivo {
+		caronaLedger = caronaID
+	}
+	avisos, err := decidirCancelamentoDaReserva(e, r, caronaLedger)
+	if err != nil {
 		return "", nil, err
-	}
-	r.Ativa = false
-
-	if _, souParticipante := e.participacoes[txID]; souParticipante {
-		if _, err := cancelarParticipacao(e, txID); err != nil {
-			return "", nil, err
-		}
-	}
-
-	avisos := make([]Aviso, 0, len(r.Participantes))
-	for _, empresa := range r.Participantes {
-		if empresa == e.empresa {
-			continue
-		}
-		aviso, err := registrarAviso(e, empresa, AvisoCancelarPernas, txID, "")
-		if err != nil {
-			return "", nil, err
-		}
-		avisos = append(avisos, aviso.copia())
 	}
 	return "CANCELADA", avisos, nil
 }

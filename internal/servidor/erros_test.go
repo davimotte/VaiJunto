@@ -52,6 +52,12 @@ func TestTraducaoUsaCodigosDoProtocolo(t *testing.T) {
 		protocolo.CodigoDisputaPerdida: true,
 		// Fase 8 (D39, seção 10.2).
 		protocolo.CodigoCaronaEmTransacao: true,
+		// Códigos do P3 (D50; seção 6 do PROTOCOL.md, aditivos até a fase
+		// P3-4 wirá-los a uma operação real).
+		protocolo.CodigoCarteiraNaoRegistrada: true,
+		protocolo.CodigoSaldoInsuficiente:     true,
+		protocolo.CodigoAssinaturaInvalida:    true,
+		protocolo.CodigoLedgerIndisponivel:    true,
 	}
 	for sentinela, traducao := range traducaoErros {
 		if !conhecidos[traducao.Codigo] {

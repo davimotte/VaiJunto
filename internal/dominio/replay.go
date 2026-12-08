@@ -167,15 +167,16 @@ func reaplicar(e *Estado, registros [][]byte) (uint64, error) {
 			pernas := make([]Perna, 0, len(d.Pernas))
 			for _, p := range d.Pernas {
 				pernas = append(pernas, Perna{
-					CaronaID:      p.Carona,
-					Empresa:       p.Empresa,
-					MotoristaNome: p.MotoristaNome,
-					De:            p.De,
-					Ate:           p.Ate,
-					Cidades:       p.Cidades,
-					Partida:       p.Partida,
-					Chegada:       p.Chegada,
-					PrecoCentavos: p.PrecoCentavos,
+					CaronaID:          p.Carona,
+					Empresa:           p.Empresa,
+					MotoristaNome:     p.MotoristaNome,
+					De:                p.De,
+					Ate:               p.Ate,
+					Cidades:           p.Cidades,
+					Partida:           p.Partida,
+					Chegada:           p.Chegada,
+					PrecoCentavos:     p.PrecoCentavos,
+					MotoristaEndereco: p.MotoristaEndereco,
 				})
 			}
 			// **Não toca em Livres.** Esta é a visão do coordenador; os assentos
@@ -192,6 +193,13 @@ func reaplicar(e *Estado, registros [][]byte) (uint64, error) {
 				Participantes: d.Participantes,
 				Ativa:         true,
 				CriadaEm:      d.CriadaEm,
+				PedidoID:      d.PedidoID,
+			}
+			// D50: esta decisão resolve o pedido do ledger — ele sai da lista
+			// de pendentes de recuperação (seção 6.5), pelo mesmo motivo do
+			// AVISO_REGISTRADO(LEDGER_ESTORNAR) abaixo.
+			if d.PedidoID != "" {
+				delete(e.pedidosRegistrados, d.PedidoID)
 			}
 
 		case tipoConcluida:
@@ -249,6 +257,13 @@ func reaplicar(e *Estado, registros [][]byte) (uint64, error) {
 				Tipo:     TipoAviso(d.Tipo),
 				TxID:     d.Tx,
 				CaronaID: d.CaronaID,
+				PedidoID: d.PedidoID,
+			}
+			// D50: o próprio registro do aviso já resolve a pendência do
+			// pedido (seção 6.4) — é o mesmo argumento do tipoDecisaoConfirmar
+			// acima, do outro lado da decisão.
+			if TipoAviso(d.Tipo) == AvisoLedgerEstornar && d.PedidoID != "" {
+				delete(e.pedidosRegistrados, d.PedidoID)
 			}
 
 		case tipoAvisoEntregue:
@@ -260,6 +275,27 @@ func reaplicar(e *Estado, registros [][]byte) (uint64, error) {
 				return 0, fmt.Errorf("dominio: log, registro %d (%s): aviso %q desconhecido", n, r.Tipo, d.ID)
 			}
 			delete(e.outbox, d.ID)
+
+		case tipoCarteiraRegistrada:
+			var d dadosCarteiraRegistrada
+			if err := json.Unmarshal(r.Dados, &d); err != nil {
+				return 0, fmt.Errorf("dominio: log, registro %d (%s): dados ilegíveis: %w", n, r.Tipo, err)
+			}
+			u, existe := e.usuarios[d.Usuario]
+			if !existe {
+				return 0, fmt.Errorf("dominio: log, registro %d (%s): usuário %q não existe", n, r.Tipo, d.Usuario)
+			}
+			u.Endereco = d.Endereco
+
+		case tipoPedidoRegistrado:
+			var d dadosPedidoRegistrado
+			if err := json.Unmarshal(r.Dados, &d); err != nil {
+				return 0, fmt.Errorf("dominio: log, registro %d (%s): dados ilegíveis: %w", n, r.Tipo, err)
+			}
+			if _, repetido := e.pedidosRegistrados[d.PedidoID]; repetido {
+				return 0, fmt.Errorf("dominio: log, registro %d (%s): pedido %q já registrado", n, r.Tipo, d.PedidoID)
+			}
+			e.pedidosRegistrados[d.PedidoID] = true
 
 		default:
 			return 0, fmt.Errorf("dominio: log, registro %d: tipo desconhecido %q", n, r.Tipo)

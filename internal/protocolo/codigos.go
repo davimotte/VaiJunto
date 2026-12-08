@@ -45,4 +45,12 @@ const (
 	// não pode abortar quem já votou SIM, então a operação é recusada por
 	// inteiro; o motorista tenta de novo em alguns segundos.
 	CodigoCaronaEmTransacao = "CARONA_EM_TRANSACAO"
+
+	// Códigos do P3 (seção 11.3 do PROJETO_P3.md), com ledger: nascem da
+	// reversão do contrato ou da sua indisponibilidade, retransmitidas pelo
+	// coordenador (D50).
+	CodigoSaldoInsuficiente     = "SALDO_INSUFICIENTE"
+	CodigoAssinaturaInvalida    = "ASSINATURA_INVALIDA"
+	CodigoLedgerIndisponivel    = "LEDGER_INDISPONIVEL"
+	CodigoCarteiraNaoRegistrada = "CARTEIRA_NAO_REGISTRADA"
 )

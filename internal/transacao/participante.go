@@ -1,7 +1,10 @@
 package transacao
 
 import (
+	"context"
 	"time"
+
+	"github.com/ethereum/go-ethereum/common"
 
 	"vaijunto/internal/dominio"
 )
@@ -26,8 +29,10 @@ import (
 // coordenador, e a do wait-die vira resposta AGUARDE (seção 8.2), nunca um
 // handler pendurado.
 type Participante struct {
-	estado *dominio.Estado
-	falha  *Injetor
+	estado      *dominio.Estado
+	falha       *Injetor
+	ledger      Ledger        // nil no modo P2 (D54)
+	prazoLedger time.Duration // D41 estendida
 }
 
 // NovoParticipante liga o participante ao estado da empresa.
@@ -36,6 +41,17 @@ type Participante struct {
 // os pontos, que é o caso de toda execução normal.
 func NovoParticipante(estado *dominio.Estado, falha *Injetor) *Participante {
 	return &Participante{estado: estado, falha: falha}
+}
+
+// UsarLedger liga o participante ao contrato (D54): chamado só pelo boot que
+// sobe com --ledger, depois de NovoParticipante. Um Participante sem esta
+// chamada continua se comportando exatamente como no P2 — CancelarCarona
+// comum nunca olha p.ledger —, e é por isso que ela não entra no
+// construtor: a assinatura de NovoParticipante não muda, e nenhum teste ou
+// chamador existente precisa saber que o modo ledger existe.
+func (p *Participante) UsarLedger(l Ledger, prazoLedger time.Duration) {
+	p.ledger = l
+	p.prazoLedger = prazoLedger
 }
 
 // Preparar avalia um PREPARAR e, quando o voto é SIM, devolve os dados
@@ -98,6 +114,31 @@ func (p *Participante) Abortar(txID string) (dominio.Situacao, error) {
 // o aviso — o Entregador —, não deste lado, que só aplica e responde.
 func (p *Participante) Cancelar(txID string) (dominio.Situacao, error) {
 	return p.estado.CancelarParticipacao(txID)
+}
+
+// CancelarCaronaLedger é o CancelarCarona do motorista no modo ledger (D54;
+// seção 7.2 do PROJETO_P3.md): retransmite `cancelarCarona` fora do lock e
+// esperando o recibo, e só então aplica a cascata local (CancelarCaronaLedger
+// do Estado), nos mesmos moldes do RESERVAR com ledger. Falha na chamada ao
+// ledger não muda nada: nenhum assento foi tocado.
+//
+// motoristaEndereco é o endereço já associado ao usuário autenticado
+// (CARTEIRA_REGISTRADA, D47); o TCP v3 (fase P3-4) o lê de
+// dominio.Usuario.Endereco. assinatura é a CANCELAR_CARONA do cliente —
+// nasce lá, nunca aqui (regra 9 do CLAUDE.md).
+//
+// Devolve os mesmos dois valores de dominio.Estado.CancelarCaronaLedger:
+// quantas pernas locais foram canceladas nesta chamada e os avisos
+// recém-criados — inclusive o LEDGER_CANCELAR_POR_CARONA de cada reserva
+// decidida aqui —, para quem chamou entregá-los (regra 2).
+func (p *Participante) CancelarCaronaLedger(ctx context.Context, caronaID, motoristaID string, motoristaEndereco common.Address, assinatura []byte, agora time.Time) (int, []dominio.Aviso, error) {
+	ctxLedger, cancelar := context.WithTimeout(ctx, p.prazoLedger)
+	_, err := p.ledger.CancelarCarona(ctxLedger, caronaID, motoristaEndereco, assinatura)
+	cancelar()
+	if err != nil {
+		return 0, nil, err
+	}
+	return p.estado.CancelarCaronaLedger(caronaID, motoristaID, agora)
 }
 
 // Consultar responde a consulta da terminação cooperativa (seção 4.6 da API;

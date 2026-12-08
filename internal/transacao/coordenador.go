@@ -7,7 +7,10 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
+
 	"vaijunto/internal/dominio"
+	"vaijunto/internal/ledger"
 )
 
 // Coordenador é o lado que decide do two-phase commit (D21): recebe o RESERVAR
@@ -43,7 +46,16 @@ type Coordenador struct {
 	prazoFase2   time.Duration
 	tentativas   int
 
-	// parar encerra as tarefas de segundo plano (fase 2 e ABORTAR). Ver Parar.
+	// ledger é nil no modo P2 (D54): todo ponto de chamada do contrato é
+	// guardado por ReservarLedger/CancelarReservaLedger/conclusao, que só
+	// existem para quem roda com --ledger. Não existe adaptador nulo (regra
+	// 12 do CLAUDE.md, seção 5.3 do PROJETO_P3.md).
+	ledger             Ledger
+	prazoLedger        time.Duration
+	intervaloConclusao time.Duration
+
+	// parar encerra as tarefas de segundo plano (fase 2, ABORTAR e a
+	// conclusão periódica da seção 6.6). Ver Parar.
 	base     context.Context
 	encerrar context.CancelFunc
 }
@@ -92,6 +104,15 @@ type ConfigCoordenador struct {
 	// Falha é o injetor de pontos de falha desta instância (D31, seção 9.5).
 	// Nil, que é o padrão de toda execução normal, desliga todos os pontos.
 	Falha *Injetor
+
+	// Ledger é nil no modo P2 (D54). Com --ledger, é o *ledger.Ledger desta
+	// empresa (ou um substituto nos testes).
+	Ledger Ledger
+	// PrazoLedger é o prazo do bloquear/vincular/estornar/cancelar/concluir
+	// (D41 estendida): 5 s, igual ao PrazoVotacao.
+	PrazoLedger time.Duration
+	// IntervaloConclusao é o período da tarefa da seção 6.6: 10 s.
+	IntervaloConclusao time.Duration
 }
 
 // Prazos e contagem padrão da D41 e da D36, usados quando a Config os deixa em
@@ -102,6 +123,11 @@ const (
 	prazoAguardePadrao = 200 * time.Millisecond
 	prazoFase2Padrao   = 2 * time.Second
 	tentativasPadrao   = 3
+
+	// prazoLedgerPadrao e intervaloConclusaoPadrao são a D41 estendida e a
+	// seção 6.6 do PROJETO_P3.md.
+	prazoLedgerPadrao        = 5 * time.Second
+	intervaloConclusaoPadrao = 10 * time.Second
 )
 
 // NovoCoordenador liga o coordenador do 2PC às peças do boot (D21).
@@ -111,18 +137,21 @@ const (
 // como o de produção.
 func NovoCoordenador(cfg ConfigCoordenador) *Coordenador {
 	c := &Coordenador{
-		empresa:      cfg.Empresa,
-		estado:       cfg.Estado,
-		relogio:      cfg.Relogio,
-		rede:         cfg.Rede,
-		participante: cfg.Participante,
-		consorcio:    make(map[string]bool, len(cfg.Consorcio)+1),
-		registro:     cfg.Registro,
-		falha:        cfg.Falha,
-		prazoVotacao: cfg.PrazoVotacao,
-		prazoAguarde: cfg.PrazoAguarde,
-		prazoFase2:   cfg.PrazoFase2,
-		tentativas:   cfg.Tentativas,
+		empresa:            cfg.Empresa,
+		estado:             cfg.Estado,
+		relogio:            cfg.Relogio,
+		rede:               cfg.Rede,
+		participante:       cfg.Participante,
+		consorcio:          make(map[string]bool, len(cfg.Consorcio)+1),
+		registro:           cfg.Registro,
+		falha:              cfg.Falha,
+		prazoVotacao:       cfg.PrazoVotacao,
+		prazoAguarde:       cfg.PrazoAguarde,
+		prazoFase2:         cfg.PrazoFase2,
+		tentativas:         cfg.Tentativas,
+		ledger:             cfg.Ledger,
+		prazoLedger:        cfg.PrazoLedger,
+		intervaloConclusao: cfg.IntervaloConclusao,
 	}
 	for _, empresa := range cfg.Consorcio {
 		c.consorcio[empresa] = true
@@ -143,7 +172,16 @@ func NovoCoordenador(cfg ConfigCoordenador) *Coordenador {
 	if c.tentativas <= 0 {
 		c.tentativas = tentativasPadrao
 	}
+	if c.prazoLedger <= 0 {
+		c.prazoLedger = prazoLedgerPadrao
+	}
+	if c.intervaloConclusao <= 0 {
+		c.intervaloConclusao = intervaloConclusaoPadrao
+	}
 	c.base, c.encerrar = context.WithCancel(context.Background())
+	if c.ledger != nil {
+		go c.tarefaConclusao()
+	}
 	return c
 }
 
@@ -218,6 +256,256 @@ func (c *Coordenador) Reservar(ctx context.Context, passageiro dominio.Passageir
 	return dominio.Reserva{}, dominio.Itinerario{}, ultimo.erro()
 }
 
+// ReservarLedger é o Reservar do modo ledger (D54; seção 6.1 do
+// PROJETO_P3.md): os nove passos do P2 com os acréscimos **[P3]** da seção
+// 6.1 — grava PEDIDO_REGISTRADO, bloqueia o valor no contrato fora do lock,
+// e só então entra na votação do 2PC.
+//
+// Recebe pedidoID e assinaturaBloquear já prontos: quem assina é o cliente,
+// nunca o servidor (regra 9 do CLAUDE.md), e o pedido_id é gerado por ele
+// também — esta função só retransmite. passageiroEndereco é o endereço já
+// associado ao usuário (CARTEIRA_REGISTRADA, D47); o TCP v3 (fase P3-4) o
+// lê de dominio.Usuario.Endereco antes de chamar isto. valorCentavos é o
+// preço que o passageiro aceitou pagar, conferido contra a soma das pernas
+// no passo 6.
+//
+// Método separado de Reservar, e não um parâmetro: a assinatura do P2 não
+// muda (D54), e um Coordenador sem --ledger nunca precisa saber que este
+// caminho existe.
+func (c *Coordenador) ReservarLedger(ctx context.Context, passageiro dominio.Passageiro, passageiroID string, itens []dominio.ItemReserva, passageiroEndereco common.Address, pedidoID [32]byte, valorCentavos int, assinaturaBloquear []byte) (dominio.Reserva, dominio.Itinerario, error) {
+	// Passo 1 — formato. Como no P2, mais a carteira do passageiro.
+	if err := dominio.ValidarItens(itens); err != nil {
+		return dominio.Reserva{}, dominio.Itinerario{}, err
+	}
+	porEmpresa, err := c.agrupar(itens)
+	if err != nil {
+		return dominio.Reserva{}, dominio.Itinerario{}, err
+	}
+	if passageiroEndereco == (common.Address{}) {
+		return dominio.Reserva{}, dominio.Itinerario{}, dominio.ErrCarteiraNaoRegistrada
+	}
+	pedidoTexto := textoDoPedidoID(pedidoID)
+
+	// Passo 2 — exclusividade (D35), como no P2.
+	if err := c.estado.MarcarReservaEmAndamento(passageiroID); err != nil {
+		return dominio.Reserva{}, dominio.Itinerario{}, err
+	}
+	defer c.estado.LiberarReservaEmAndamento(passageiroID)
+
+	// Passo 3 — [P3] registrar o pedido: PEDIDO_REGISTRADO com fsync, antes
+	// de qualquer E/S de rede (regra 3 do CLAUDE.md).
+	if err := c.estado.RegistrarPedidoLedger(pedidoTexto, valorCentavos, c.empresa, assinaturaBloquear); err != nil {
+		return dominio.Reserva{}, dominio.Itinerario{}, err
+	}
+
+	// Passo 4 — [P3] bloquear, fora do lock (regra 2). Qualquer resultado
+	// que não seja sucesso estorna e responde o erro: nenhum assento foi
+	// tocado ainda.
+	ctxBloquear, cancelar := context.WithTimeout(ctx, c.prazoLedger)
+	_, err = c.ledger.Bloquear(ctxBloquear, pedidoID, passageiroEndereco, valorCentavos, c.empresa, assinaturaBloquear)
+	cancelar()
+	if err != nil {
+		c.estornarPedido(pedidoTexto)
+		return dominio.Reserva{}, dominio.Itinerario{}, err
+	}
+
+	// D31: ponto coord-apos-bloquear. O bloquear já teve recibo e nada mais
+	// foi decidido — nem a votação começou.
+	c.falha.Em(PontoCoordAposBloquear)
+
+	// Passos 5 a 9 — carimbo, tentativas, votação, validação e commit, como
+	// no P2 (passos 3 a 9 da seção 7.1), com a verificação do valor e os
+	// avisos do ledger.
+	carimbo := dominio.Carimbo{Lamport: c.relogio.AoCriarTransacao(), Empresa: c.empresa}
+
+	var ultimo recusa
+	for tentativa := 1; tentativa <= c.tentativas; tentativa++ {
+		txID, err := dominio.GerarIDTransacao(c.empresa)
+		if err != nil {
+			return dominio.Reserva{}, dominio.Itinerario{}, err
+		}
+
+		reserva, itinerario, motivo, err := c.tentarLedger(ctx, txID, carimbo, passageiro, passageiroID, itens, porEmpresa, pedidoTexto, valorCentavos)
+		if err != nil {
+			return dominio.Reserva{}, dominio.Itinerario{}, err
+		}
+		if motivo == nil {
+			return reserva, itinerario, nil
+		}
+		ultimo = *motivo
+		if ultimo.motivo != MotivoPrecedencia {
+			break
+		}
+	}
+
+	// As tentativas se esgotaram sem confirmar: o pedido ainda está
+	// BLOQUEADO, e ninguém mais vai decidir por ele — estorna aqui mesmo.
+	c.estornarPedido(pedidoTexto)
+	return dominio.Reserva{}, dominio.Itinerario{}, ultimo.erro()
+}
+
+// tentarLedger é o tentar do modo ledger: a mesma votação e validação do P2,
+// mais a conferência do passo 6 **[P3]** (soma das pernas == valor
+// bloqueado) e os avisos LEDGER_VINCULAR/LEDGER_ESTORNAR do passo 7/8.
+func (c *Coordenador) tentarLedger(ctx context.Context, txID string, carimbo dominio.Carimbo, passageiro dominio.Passageiro, passageiroID string, itens []dominio.ItemReserva, porEmpresa map[string][]dominio.ItemReserva, pedidoID string, valorCentavos int) (dominio.Reserva, dominio.Itinerario, *recusa, error) {
+	participantes := make([]string, 0, len(porEmpresa))
+	for empresa := range porEmpresa {
+		participantes = append(participantes, empresa)
+	}
+	sort.Strings(participantes)
+
+	c.estado.MarcarTransacaoEmVotacao(txID)
+	defer c.estado.LiberarTransacaoEmVotacao(txID)
+
+	votos, falta := c.votar(ctx, txID, carimbo, passageiro, participantes, porEmpresa, true)
+	c.falha.Em(PontoCoordAposPreparar)
+
+	if falta != nil {
+		c.abortarTodos(txID, participantes)
+		c.anotar(txID, carimbo, "ABORTAR")
+		return dominio.Reserva{}, dominio.Itinerario{}, falta, nil
+	}
+
+	pernas := make([]dominio.Perna, 0, len(itens))
+	for _, empresa := range participantes {
+		pernas = append(pernas, votos[empresa]...)
+	}
+	pernas = ordenarPernas(pernas, itens)
+
+	if err := dominio.ValidarEncadeamento(pernas); err != nil {
+		c.abortarTodos(txID, participantes)
+		c.anotar(txID, carimbo, "ABORTAR")
+		return dominio.Reserva{}, dominio.Itinerario{}, &recusa{definitivo: err}, nil
+	}
+
+	// Passo 6 [P3]: a soma dos preços das pernas devolvidas tem de ser igual
+	// ao valor bloqueado — senão alguém pagaria diferente do que reservou.
+	soma := 0
+	for _, p := range pernas {
+		soma += p.PrecoCentavos
+	}
+	if soma != valorCentavos {
+		c.abortarTodos(txID, participantes)
+		c.anotar(txID, carimbo, "ABORTAR")
+		return dominio.Reserva{}, dominio.Itinerario{}, &recusa{definitivo: dominio.ErrItinerarioInvalido}, nil
+	}
+
+	// Passo 8 — ponto de commit, vinculado ao pedido do ledger (D50).
+	reserva, itinerario, avisoVincular, err := c.estado.ConfirmarReservaLedger(txID, passageiroID, pedidoID, participantes, itens, pernas, time.Now().In(dominio.FusoDasCidades()))
+	if err != nil {
+		c.abortarTodos(txID, participantes)
+		c.anotar(txID, carimbo, "ABORTAR")
+		if errors.Is(err, dominio.ErrFalhaNoLog) {
+			return dominio.Reserva{}, dominio.Itinerario{}, nil, err
+		}
+		return dominio.Reserva{}, dominio.Itinerario{}, &recusa{definitivo: err}, nil
+	}
+	c.anotar(txID, carimbo, "CONFIRMAR")
+
+	c.falha.Em(PontoCoordAposDecidir)
+
+	// D31: ponto coord-antes-de-vincular. DECISAO_CONFIRMAR e o aviso
+	// LEDGER_VINCULAR já estão no log com fsync; a entrega ainda não
+	// começou.
+	c.falha.Em(PontoCoordAntesDeVincular)
+
+	// Fase 2 em segundo plano, como no P2, mais a entrega do vincular ao
+	// ledger (seção 6.1, passo 9).
+	go c.confirmarTodos(txID, participantes)
+	if avisoVincular != nil {
+		go c.entregarAvisoLedger(*avisoVincular)
+	}
+
+	return reserva, itinerario, nil, nil
+}
+
+// estornarPedido grava o aviso LEDGER_ESTORNAR (D50) e dispara a entrega.
+// Chamado em todo caminho de abort do RESERVAR com ledger — passo 4, 6, 7 e
+// o esgotamento das tentativas —, nunca em mais de um por pedido (seção
+// 6.2): quem já confirmou nunca passa por aqui, porque
+// ConfirmarReservaLedger já apagou o pedido de pedidosRegistrados.
+func (c *Coordenador) estornarPedido(pedidoID string) {
+	aviso, err := c.estado.AvisoLedgerEstornar(pedidoID)
+	if err != nil {
+		return
+	}
+	go c.entregarAvisoLedger(aviso)
+}
+
+// entregarAvisoLedger entrega um aviso de ledger (LEDGER_VINCULAR,
+// LEDGER_ESTORNAR ou LEDGER_CANCELAR_POR_CARONA) com retentativa sem limite
+// (D41), no mesmo molde do outbox do Entregador — mas chamado só pelo
+// próprio Coordenador, porque só ele conhece o pedido recém-criado no
+// instante em que nasce. A retomada do boot (seção 9.3) passa pelo
+// Entregador normalmente, via Estado.AvisosPendentes.
+func (c *Coordenador) entregarAvisoLedger(a dominio.Aviso) {
+	for {
+		if c.base.Err() != nil {
+			return
+		}
+		ctx, cancelar := context.WithTimeout(c.base, c.prazoLedger)
+		err := entregarAoLedger(ctx, c.ledger, c.estado, a)
+		cancelar()
+		if err == nil {
+			_ = c.estado.AvisoEntregue(a.ID)
+			return
+		}
+		select {
+		case <-c.base.Done():
+			return
+		case <-time.After(c.prazoLedger):
+		}
+	}
+}
+
+// CancelarReservaLedger é o CancelarReserva do modo ledger (D54; seção 7.1
+// do PROJETO_P3.md): valida posse e situação como no P2, mas sem o prazo do
+// passageiro — o contrato já decidiu (D52) —, retransmite `cancelar` fora do
+// lock e só then aplica localmente.
+func (c *Coordenador) CancelarReservaLedger(ctx context.Context, reservaID, passageiroID string, assinaturaCancelar []byte) ([]dominio.Aviso, error) {
+	r, ok := c.estado.Reserva(reservaID)
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", dominio.ErrReservaNaoEncontrada, reservaID)
+	}
+	if r.PassageiroID != passageiroID {
+		return nil, fmt.Errorf("%w: reserva %q", dominio.ErrNaoEDono, reservaID)
+	}
+	if !r.Ativa {
+		return nil, fmt.Errorf("%w: %q", dominio.ErrReservaJaCancelada, reservaID)
+	}
+
+	ctxLedger, cancelar := context.WithTimeout(ctx, c.prazoLedger)
+	_, err := c.ledger.Cancelar(ctxLedger, reservaID, assinaturaCancelar)
+	cancelar()
+	if err != nil {
+		return nil, err
+	}
+
+	return c.estado.CancelarReservaLedger(reservaID, passageiroID)
+}
+
+// tarefaConclusao é a liberação periódica da seção 6.6: percorre as reservas
+// ativas cuja chegada já passou, lê a situação no ledger e chama `concluir`
+// nas que estão VINCULADO. Devolve só quando o contexto base é cancelado
+// (ver Parar); o boot a dispara numa goroutine.
+func (c *Coordenador) tarefaConclusao() {
+	for {
+		select {
+		case <-c.base.Done():
+			return
+		case <-time.After(c.intervaloConclusao):
+		}
+		for _, r := range c.estado.ReservasParaConcluir(time.Now().In(dominio.FusoDasCidades())) {
+			ctx, cancelar := context.WithTimeout(c.base, c.prazoLedger)
+			situacao, err := c.ledger.SituacaoDaViagem(ctx, r.ID)
+			if err == nil && situacao == ledger.SituacaoVinculado {
+				_, _ = c.ledger.Concluir(ctx, r.ID)
+			}
+			cancelar()
+		}
+	}
+}
+
 // tentar executa uma tentativa: votação, validação do coordenador e commit.
 //
 // Devolve (reserva, itinerário, nil, nil) quando confirma, e
@@ -249,7 +537,7 @@ func (c *Coordenador) tentar(ctx context.Context, txID string, carimbo dominio.C
 	defer c.estado.LiberarTransacaoEmVotacao(txID)
 
 	// Passo 5 — votação.
-	votos, falta := c.votar(ctx, txID, carimbo, passageiro, participantes, porEmpresa)
+	votos, falta := c.votar(ctx, txID, carimbo, passageiro, participantes, porEmpresa, false)
 
 	// D31: ponto coord-apos-preparar (TF1). Todos os PREPARAR foram enviados e
 	// respondidos, e nenhuma decisão foi tomada nem gravada — o coordenador não
@@ -328,7 +616,7 @@ func (c *Coordenador) tentar(ctx context.Context, txID string, carimbo dominio.C
 // Nenhum lock é segurado aqui (regra 2) — e isso não é só disciplina: o
 // participante local adquire o MESMO mutex do estado, então fazer a votação com
 // o lock preso seria deadlock imediato, não apenas lentidão.
-func (c *Coordenador) votar(ctx context.Context, txID string, carimbo dominio.Carimbo, passageiro dominio.Passageiro, participantes []string, porEmpresa map[string][]dominio.ItemReserva) (map[string][]dominio.Perna, *recusa) {
+func (c *Coordenador) votar(ctx context.Context, txID string, carimbo dominio.Carimbo, passageiro dominio.Passageiro, participantes []string, porEmpresa map[string][]dominio.ItemReserva, exigirCarteira bool) (map[string][]dominio.Perna, *recusa) {
 	ctx, cancelar := context.WithTimeout(ctx, c.prazoVotacao)
 	defer cancelar()
 
@@ -343,12 +631,13 @@ func (c *Coordenador) votar(ctx context.Context, txID string, carimbo dominio.Ca
 
 	for _, empresa := range participantes {
 		pedido := dominio.PedidoPreparacao{
-			TxID:          txID,
-			Coordenador:   c.empresa,
-			Participantes: participantes,
-			Carimbo:       carimbo,
-			Passageiro:    passageiro,
-			Itens:         porEmpresa[empresa],
+			TxID:           txID,
+			Coordenador:    c.empresa,
+			Participantes:  participantes,
+			Carimbo:        carimbo,
+			Passageiro:     passageiro,
+			Itens:          porEmpresa[empresa],
+			ExigirCarteira: exigirCarteira,
 		}
 		go func(empresa string) {
 			r, err := c.prepararComRepeticao(ctx, empresa, pedido)
@@ -465,6 +754,42 @@ func (c *Coordenador) Recuperar() int {
 		go c.confirmarTodos(r.ID, r.Participantes)
 	}
 	return len(pendentes)
+}
+
+// RecuperarLedger retoma as duas linhas de recuperação da seção 6.5 do
+// PROJETO_P3.md que o Recuperar do P2 não cobre:
+//
+//   - pedido com PEDIDO_REGISTRADO sem decisão → estorna (abort presumido
+//     estendido ao ledger). A entrega do LEDGER_ESTORNAR já começa aqui
+//     mesmo, como em ReservarLedger.
+//   - reserva ativa cuja viagem já está CANCELADO no ledger → grava
+//     CANCELAMENTO_DECIDIDO localmente e segue a D39. Os avisos
+//     CANCELAR_PERNAS recém-criados voltam para quem chamou entregar pelo
+//     Entregador (regra 2) — eles não são avisos de ledger, e por isso não
+//     passam por entregarAvisoLedger.
+//
+// O boot chama isto depois do replay, só quando sobe com --ledger.
+func (c *Coordenador) RecuperarLedger(ctx context.Context) (estornados, reconciliadas int, avisos []dominio.Aviso) {
+	for _, pedidoID := range c.estado.PedidosLedgerPendentes() {
+		c.estornarPedido(pedidoID)
+		estornados++
+	}
+
+	for _, r := range c.estado.ReservasLedgerAtivas() {
+		ctxLedger, cancelar := context.WithTimeout(ctx, c.prazoLedger)
+		situacao, err := c.ledger.SituacaoDaViagem(ctxLedger, r.ID)
+		cancelar()
+		if err != nil || situacao != ledger.SituacaoCancelado {
+			continue
+		}
+		novos, err := c.estado.ReconciliarCancelamentoLedger(r.ID)
+		if err != nil {
+			continue
+		}
+		reconciliadas++
+		avisos = append(avisos, novos...)
+	}
+	return estornados, reconciliadas, avisos
 }
 
 // confirmarTodos é a fase 2 (passo 9): CONFIRMAR a todos os participantes,

@@ -286,16 +286,16 @@ func liberarReservaEmAndamento(e *Estado, passageiroID string) {
 // (PREPARADO, CONFIRMADO, ABORTADO): esta reserva é a visão do coordenador, e
 // descontar aqui também seria descontar o mesmo assento duas vezes quando a
 // empresa é coordenadora e participante da mesma transação.
-func confirmarReserva(e *Estado, txID, passageiroID string, participantes []string, itens []ItemReserva, pernas []Perna, agora time.Time) (Reserva, Itinerario, error) {
+func confirmarReserva(e *Estado, txID, passageiroID, pedidoID string, participantes []string, itens []ItemReserva, pernas []Perna, agora time.Time) (Reserva, Itinerario, *Aviso, error) {
 	if _, existe := e.reservas[txID]; existe {
 		// O txID é novo a cada tentativa (D36) e nasce aqui; repetição é bug do
 		// coordenador, não caso de idempotência.
-		return Reserva{}, Itinerario{}, fmt.Errorf("%w: a reserva %q já existe", ErrViolacaoProtocolo, txID)
+		return Reserva{}, Itinerario{}, nil, fmt.Errorf("%w: a reserva %q já existe", ErrViolacaoProtocolo, txID)
 	}
 
 	it := itinerarioDasPernas(pernas)
 	if len(it.Pernas) == 0 {
-		return Reserva{}, Itinerario{}, fmt.Errorf("%w: nenhuma perna autoritativa", ErrItinerarioInvalido)
+		return Reserva{}, Itinerario{}, nil, fmt.Errorf("%w: nenhuma perna autoritativa", ErrItinerarioInvalido)
 	}
 
 	// Passo 4 do P1 — sobreposição com as reservas ativas do mesmo passageiro
@@ -323,12 +323,13 @@ func confirmarReserva(e *Estado, txID, passageiroID string, participantes []stri
 		}
 	}
 	if conflitante != "" {
-		return Reserva{}, Itinerario{}, &ErroConflitoHorario{ReservaID: conflitante}
+		return Reserva{}, Itinerario{}, nil, &ErroConflitoHorario{ReservaID: conflitante}
 	}
 
 	nova := &Reserva{
 		ID:           txID,
 		PassageiroID: passageiroID,
+		PedidoID:     pedidoID,
 		// Tudo entra copiado: o estado não pode compartilhar memória com quem o
 		// alimentou, e as pernas vêm de fora, da resposta dos participantes.
 		Itens:         append([]ItemReserva(nil), itens...),
@@ -345,11 +346,30 @@ func confirmarReserva(e *Estado, txID, passageiroID string, participantes []stri
 	// Write-ahead: o registro vai ao log, com fsync, antes de a reserva entrar
 	// no estado (regra 3). Falha no log não aplica nada.
 	if err := gravar(e, tipoDecisaoConfirmar, dadosDecisaoConfirmarDe(nova)); err != nil {
-		return Reserva{}, Itinerario{}, err
+		return Reserva{}, Itinerario{}, nil, err
+	}
+	// D50: a decisão já resolve o pedido do ledger — sai da lista de
+	// pendentes de recuperação (seção 6.5).
+	if pedidoID != "" {
+		delete(e.pedidosRegistrados, pedidoID)
 	}
 
 	e.reservas[txID] = nova
-	return nova.copia(), it, nil
+
+	// D50, seção 6.1, passo 8: o aviso LEDGER_VINCULAR nasce na mesma seção
+	// crítica que a decisão — é essa gravação conjunta que garante que
+	// "vincular" e "estornar" nunca disputam o mesmo pedido (seção 6.2).
+	var aviso *Aviso
+	if pedidoID != "" {
+		a, err := registrarAviso(e, DestinoLedger, AvisoLedgerVincular, txID, "", pedidoID)
+		if err != nil {
+			return Reserva{}, Itinerario{}, nil, err
+		}
+		copia := a.copia()
+		aviso = &copia
+	}
+
+	return nova.copia(), it, aviso, nil
 }
 
 // concluirReserva marca o fim da fase 2 (seção 7.1, passo 9): todos os
@@ -468,7 +488,11 @@ func devolverItens(e *Estado, itens []ItemReserva) {
 // remoto: é conservador de propósito (seção 10.3), para nunca causar venda
 // dupla — a devolução lá chega quando o POST /transacoes/{tx}/cancelar for
 // confirmado, nunca antes.
-func cancelarReserva(e *Estado, reservaID, passageiroID string, agora time.Time) ([]Aviso, error) {
+// ledgerAtivo é true quando o servidor roda com --ledger: com ele, o prazo
+// do passageiro (D13) não é mais verificado aqui — o contrato já decidiu
+// isso antes de chamar esta função (D52), e o resultado é obedecido, não
+// recalculado (seção 7.1 do PROJETO_P3.md).
+func cancelarReserva(e *Estado, reservaID, passageiroID string, agora time.Time, ledgerAtivo bool) ([]Aviso, error) {
 	r, ok := e.reservas[reservaID]
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrReservaNaoEncontrada, reservaID)
@@ -480,15 +504,17 @@ func cancelarReserva(e *Estado, reservaID, passageiroID string, agora time.Time)
 		return nil, fmt.Errorf("%w: %q", ErrReservaJaCancelada, reservaID)
 	}
 
-	it := itinerarioDasPernas(r.Pernas)
-	if len(it.Pernas) > 0 {
-		limite := it.Partida.Add(-ANTECEDENCIA_CANCELAMENTO)
-		if agora.After(limite) {
-			return nil, &ErroPrazoCancelamento{Partida: it.Partida}
+	if !ledgerAtivo {
+		it := itinerarioDasPernas(r.Pernas)
+		if len(it.Pernas) > 0 {
+			limite := it.Partida.Add(-ANTECEDENCIA_CANCELAMENTO)
+			if agora.After(limite) {
+				return nil, &ErroPrazoCancelamento{Partida: it.Partida}
+			}
 		}
 	}
 
-	return decidirCancelamentoDaReserva(e, r)
+	return decidirCancelamentoDaReserva(e, r, "")
 }
 
 // decidirCancelamentoDaReserva grava CANCELAMENTO_DECIDIDO, desativa a
@@ -496,10 +522,17 @@ func cancelarReserva(e *Estado, reservaID, passageiroID string, agora time.Time)
 // enfileira um aviso CANCELAR_PERNAS a cada participante remoto.
 //
 // É o passo comum entre cancelarReserva (10.1, com o prazo do passageiro já
-// conferido por quem chama) e a cascata de cancelarCarona (10.2, sem esse
-// prazo — a assimetria da D13): as duas só diferem em QUEM decide cancelar e
-// SOB QUE PRAZO, nunca no efeito da decisão em si.
-func decidirCancelamentoDaReserva(e *Estado, r *Reserva) ([]Aviso, error) {
+// conferido por quem chama), a reconciliação do ledger (seção 6.5 do
+// PROJETO_P3.md) e a cascata de cancelarCarona (10.2, sem esse prazo — a
+// assimetria da D13): elas só diferem em QUEM decide cancelar e SOB QUE
+// PRAZO, nunca no efeito da decisão em si.
+//
+// caronaLedger é o caronaID quando esta decisão nasce da cascata do
+// motorista com ledger ativo (seção 7.2 do PROJETO_P3.md): além dos avisos
+// de sempre, enfileira o LEDGER_CANCELAR_POR_CARONA que propaga o
+// cancelamento ao contrato. Vazio nos demais casos — vem de fora, porque o
+// domínio não sabe se o servidor roda com --ledger (regra 8 do CLAUDE.md).
+func decidirCancelamentoDaReserva(e *Estado, r *Reserva, caronaLedger string) ([]Aviso, error) {
 	if err := gravar(e, tipoCancelamentoDecidido, dadosCancelamentoDecidido{Tx: r.ID}); err != nil {
 		return nil, err
 	}
@@ -516,13 +549,38 @@ func decidirCancelamentoDaReserva(e *Estado, r *Reserva) ([]Aviso, error) {
 		if empresa == e.empresa {
 			continue
 		}
-		aviso, err := registrarAviso(e, empresa, AvisoCancelarPernas, r.ID, "")
+		aviso, err := registrarAviso(e, empresa, AvisoCancelarPernas, r.ID, "", "")
+		if err != nil {
+			return nil, err
+		}
+		avisos = append(avisos, aviso.copia())
+	}
+
+	if caronaLedger != "" {
+		aviso, err := registrarAviso(e, DestinoLedger, AvisoLedgerCancelarPorCarona, r.ID, caronaLedger, "")
 		if err != nil {
 			return nil, err
 		}
 		avisos = append(avisos, aviso.copia())
 	}
 	return avisos, nil
+}
+
+// reconciliarCancelamentoLedger é a terceira linha da recuperação da seção
+// 6.5 do PROJETO_P3.md: o boot encontrou uma reserva ativa cuja viagem já
+// está CANCELADO no ledger — por exemplo, o coordenador caiu entre o recibo
+// do cancelar e a gravação de CANCELAMENTO_DECIDIDO. O ledger é a
+// autoridade (D52): esta função só aplica aqui o que ele já decidiu lá,
+// sem reverificar prazo nem dono.
+//
+// Reserva inativa ou desconhecida não é erro: é o caso comum de a própria
+// recuperação já ter decidido, ou de outra reserva ter concluído primeiro.
+func reconciliarCancelamentoLedger(e *Estado, txID string) ([]Aviso, error) {
+	r, existe := e.reservas[txID]
+	if !existe || !r.Ativa {
+		return nil, nil
+	}
+	return decidirCancelamentoDaReserva(e, r, "")
 }
 
 // usaCarona responde se algum item consome a carona indicada.
@@ -561,7 +619,7 @@ func usaCarona(itens []ItemReserva, caronaID string) bool {
 // Tudo em uma seção crítica só, como manda a seção 7 do PROJETO.md: em nenhum
 // instante observável existe carona cancelada com participação PREPARADO
 // pendurada, nem assento devolvido pela metade.
-func cancelarCarona(e *Estado, caronaID, motoristaID string, agora time.Time) (int, []Aviso, error) {
+func cancelarCarona(e *Estado, caronaID, motoristaID string, agora time.Time, ledgerAtivo bool) (int, []Aviso, error) {
 	c, ok := e.caronas[caronaID]
 	if !ok {
 		return 0, nil, fmt.Errorf("%w: %q", ErrCaronaNaoEncontrada, caronaID)
@@ -632,7 +690,7 @@ func cancelarCarona(e *Estado, caronaID, motoristaID string, agora time.Time) (i
 		if coordenador != e.empresa {
 			// Não coordenamos esta transação: avisa quem coordena, sem o
 			// prazo do passageiro (assimetria D13) — a decisão é dele.
-			aviso, err := registrarAviso(e, coordenador, AvisoCaronaCancelada, txID, caronaID)
+			aviso, err := registrarAviso(e, coordenador, AvisoCaronaCancelada, txID, caronaID, "")
 			if err != nil {
 				return 0, nil, err
 			}
@@ -647,7 +705,11 @@ func cancelarCarona(e *Estado, caronaID, motoristaID string, agora time.Time) (i
 		if !existe || !r.Ativa {
 			continue // já decidida por outro caminho, nada a fazer de novo
 		}
-		avisos, err := decidirCancelamentoDaReserva(e, r)
+		caronaLedger := ""
+		if ledgerAtivo {
+			caronaLedger = caronaID
+		}
+		avisos, err := decidirCancelamentoDaReserva(e, r, caronaLedger)
 		if err != nil {
 			return 0, nil, err
 		}

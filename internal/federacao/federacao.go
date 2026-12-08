@@ -103,6 +103,13 @@ type Config struct {
 	// domínio acabou de registrar.
 	Entregador *transacao.Entregador
 
+	// ModoLedger — aditivo (P3, D50; seção 7.2 do PROJETO_P3.md). Liga, em
+	// POST /avisos/carona-cancelada, o LEDGER_CANCELAR_POR_CARONA ao lado do
+	// cancelamento normal da reserva: esta empresa decide a reserva de
+	// qualquer jeito (D54), mas só fala com o ledger quando está em modo
+	// ledger. Falso por padrão: modo P2 (D54).
+	ModoLedger bool
+
 	// Auditoria liga GET /auditoria, o estado completo desta empresa para o
 	// verificador de invariantes (seção 11.2; flag --auditoria).
 	//
@@ -158,7 +165,7 @@ func NovoHandler(cfg Config) http.Handler {
 	// API; seção 10.2 do PROJETO_P2.md). Por isso fica fora do namespace
 	// /transacoes/{tx} e não confere papel de coordenador.
 	mux.HandleFunc("POST /avisos/carona-cancelada", func(w http.ResponseWriter, r *http.Request) {
-		tratarAvisoCaronaCancelada(w, r, cfg.Estado, cfg.Entregador)
+		tratarAvisoCaronaCancelada(w, r, cfg.Estado, cfg.Entregador, cfg.ModoLedger)
 	})
 	// Único recurso de transação aceito de qualquer empresa do consórcio
 	// (seção 1.2 da API), e único que pode gravar sem ser o coordenador quem

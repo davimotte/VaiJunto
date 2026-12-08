@@ -51,6 +51,19 @@ const (
 	// Dispara dentro do Entregador, na primeira iteração de cada entrega — ver
 	// internal/transacao/entregador.go.
 	PontoAvisoAposRegistrar Ponto = "aviso-apos-registrar"
+
+	// PontoCoordAposBloquear é o ponto do RESERVAR com ledger (D50; seção
+	// 6.1, passo 4): o bloquear já teve recibo de sucesso e nada mais foi
+	// decidido — nem PEDIDO_REGISTRADO perdeu a validade (ele continua no
+	// log), nem a votação começou. A recuperação da seção 6.5 encontra o
+	// pedido pendente e estorna.
+	PontoCoordAposBloquear Ponto = "coord-apos-bloquear"
+
+	// PontoCoordAntesDeVincular é o ponto do RESERVAR com ledger (seção 6.1,
+	// passo 8): DECISAO_CONFIRMAR e o aviso LEDGER_VINCULAR já estão no log
+	// com fsync, mas a entrega ao contrato ainda não foi disparada. A
+	// retomada do outbox (seção 9.3) entrega o vincular na volta.
+	PontoCoordAntesDeVincular Ponto = "coord-antes-de-vincular"
 )
 
 // PontosConhecidos são os valores aceitos em FALHAR_EM, na ordem da tabela da
@@ -64,6 +77,8 @@ var PontosConhecidos = []Ponto{
 	PontoPartAposResponder,
 	PontoPartAposConfirmar,
 	PontoAvisoAposRegistrar,
+	PontoCoordAposBloquear,
+	PontoCoordAntesDeVincular,
 }
 
 // VariavelFalharEm é o nome da variável de ambiente que arma um ponto (D31).

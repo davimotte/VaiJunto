@@ -106,6 +106,36 @@ func novoComDiscador(ctx context.Context, urls []string, endereco common.Address
 	return nil, fmt.Errorf("%w: %v", ErrLedgerIndisponivel, ultimoErr)
 }
 
+// No é a conexão mínima que Ledger precisa com um nó (regra 12 do CLAUDE.md:
+// só este pacote conhece esta interface). Exportada só para que
+// NovoDeNo monte um Ledger sobre a cadeia simulada do go-ethereum nos testes
+// de integração (seção 12.3 do PROJETO_P3.md), sem repetir a lógica de
+// failover deste arquivo.
+type No = no
+
+// NovoDeNo monta um Ledger a partir de um nó já conectado — nenhuma
+// discagem, nenhum nó seguinte —, para os testes de internal/transacao e
+// testes/ contra a cadeia simulada (ethclient/simulated), que não tem URL
+// nenhuma para discar. Em produção, quem monta o Ledger é Novo.
+//
+// precoGas nil deixa bind.TransactOpts descobrir o preço, como a cadeia
+// simulada exige (ela usa EIP-1559 com taxa básica positiva, diferente da
+// rede deste consórcio, que roda com --min-gas-price=0, D43).
+func NovoDeNo(n No, endereco common.Address, chaveOperadora *ecdsa.PrivateKey, chainID *big.Int, prazo time.Duration, precoGas *big.Int) *Ledger {
+	return &Ledger{
+		urls:             []string{"sim"},
+		endereco:         endereco,
+		operador:         chaveOperadora,
+		operadorEndereco: crypto.PubkeyToAddress(chaveOperadora.PublicKey),
+		chainID:          chainID,
+		prazo:            prazo,
+		discar: func(_ context.Context, _ string) (no, func(), error) {
+			return n, func() {}, nil
+		},
+		precoGas: precoGas,
+	}
+}
+
 // enviar tenta montar e mandar a transação em cada nó de l.urls, em ordem.
 // Falha de nó (conexão, timeout) passa para o próximo; reversão do contrato
 // (erroSemantico) interrompe o failover, porque o motivo não muda de nó

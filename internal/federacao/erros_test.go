@@ -54,7 +54,8 @@ func TestTraducaoUsaCodigosDaAPI(t *testing.T) {
 		motivoSemAssento: true, motivoPrecedencia: true,
 		motivoCaronaNaoEncontrada: true, motivoCaronaCancelada: true,
 		motivoItinerarioInvalido: true, motivoTransacaoAbortada: true,
-		votoAguarde: true,
+		motivoMotoristaSemCarteira: true,
+		votoAguarde:                true,
 	}
 
 	for sentinela, traducao := range traducaoErros {

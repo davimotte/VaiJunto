@@ -123,6 +123,7 @@ func CarregarEstado(empresa string, usuariosJSON, caronasJSON []byte) (*Estado, 
 		emAndamento:         make(map[string]bool),
 		transacoesEmVotacao: make(map[string]bool),
 		outbox:              make(map[string]*Aviso),
+		pedidosRegistrados:  make(map[string]bool),
 		log:                 NovaLogMemoria(),
 		lamport:             relogioParado,
 	}, nil

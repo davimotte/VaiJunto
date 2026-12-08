@@ -147,6 +147,13 @@ type Perna struct {
 	Partida       time.Time
 	Chegada       time.Time
 	PrecoCentavos int
+
+	// MotoristaEndereco é o endereço no ledger do motorista desta perna
+	// (D47), vazio se ele não registrou carteira. Com ledger ativo
+	// (PedidoPreparacao.ExigirCarteira), uma perna sem endereço faz o
+	// participante votar NÃO (seção 6.3 do PROJETO_P3.md); sem ledger (D54) o
+	// campo simplesmente não é olhado.
+	MotoristaEndereco string
 }
 
 // PedidoPreparacao é o que o coordenador envia no PREPARAR (seção 4.3 da API).
@@ -162,6 +169,14 @@ type PedidoPreparacao struct {
 	Carimbo       Carimbo
 	Passageiro    Passageiro
 	Itens         []ItemReserva
+
+	// ExigirCarteira é ligado pelo coordenador quando a reserva tem ledger
+	// (D50): com ele, uma perna cujo motorista não tem carteira registrada
+	// vira voto NÃO (ErrMotoristaSemCarteira), em vez de um SIM que o
+	// pagamento não consegue liquidar. O domínio não sabe se o servidor
+	// rodou com --ledger (regra 8 do CLAUDE.md); é por isso que esta decisão
+	// chega de fora, e não de uma configuração lida aqui.
+	ExigirCarteira bool
 }
 
 // OcupacaoTrecho é a conta da invariante mestra I-P2-1 (seção 11.1) para um
@@ -229,6 +244,19 @@ func preparar(e *Estado, p PedidoPreparacao, agora time.Time) ([]Perna, error) {
 	}
 	if err := decidirDisputa(p.Carimbo, esgotados); err != nil {
 		return nil, err
+	}
+
+	// D50, seção 6.3: com ledger, uma perna sem motorista registrado não
+	// pode compor a reserva — o escrow não teria a quem pagar. Conferido
+	// ANTES do passo 4, com as mesmas regras dos demais votos NÃO: depois de
+	// gravar PREPARADO nada mais pode falhar (comentário abaixo).
+	if p.ExigirCarteira {
+		for _, c := range caronas {
+			u, ok := e.usuarios[c.MotoristaID]
+			if !ok || u.Endereco == "" {
+				return nil, fmt.Errorf("%w: carona %q", ErrMotoristaSemCarteira, c.ID)
+			}
+		}
 	}
 
 	// Passo 4 — escrever. D22, regra 3: o registro vai ao log com fsync antes
@@ -576,6 +604,41 @@ func reservasNaoConcluidas(e *Estado) []Reserva {
 	return lista
 }
 
+// reservasLedgerAtivas devolve as reservas ativas com ledger (PedidoID não
+// vazio), para a reconciliação da seção 6.5 do PROJETO_P3.md no boot: cada
+// uma é conferida contra a situação no contrato, que é a autoridade (D52).
+func reservasLedgerAtivas(e *Estado) []Reserva {
+	var lista []Reserva
+	for _, r := range e.reservas {
+		if r.Ativa && r.PedidoID != "" {
+			lista = append(lista, r.copia())
+		}
+	}
+	sort.Slice(lista, func(i, j int) bool { return lista[i].ID < lista[j].ID })
+	return lista
+}
+
+// reservasParaConcluir devolve as reservas ativas com ledger (PedidoID não
+// vazio) cujo itinerário já chegou, para a tarefa periódica da seção 6.6 do
+// PROJETO_P3.md: ela tenta `concluir` em cada uma, e uma reversão por tempo
+// ou por já concluída é inofensiva (D51, regra 6) — a próxima iteração só
+// não a lista mais depois que a decisão de cancelamento a desativar.
+func reservasParaConcluir(e *Estado, agora time.Time) []Reserva {
+	var lista []Reserva
+	for _, r := range e.reservas {
+		if !r.Ativa || r.PedidoID == "" {
+			continue
+		}
+		it := itinerarioDasPernas(r.Pernas)
+		if len(it.Pernas) == 0 || agora.Before(it.Chegada) {
+			continue
+		}
+		lista = append(lista, r.copia())
+	}
+	sort.Slice(lista, func(i, j int) bool { return lista[i].ID < lista[j].ID })
+	return lista
+}
+
 // validarPedido é o passo 2 do PREPARAR (D34) e devolve as caronas resolvidas,
 // na ordem dos itens, para que o passo 3 não precise procurá-las de novo.
 //
@@ -667,8 +730,10 @@ func pernasDe(e *Estado, itens []ItemReserva) []Perna {
 		}
 
 		motorista := c.MotoristaID
+		var motoristaEndereco string
 		if u, ok := e.usuarios[c.MotoristaID]; ok {
 			motorista = u.Nome
+			motoristaEndereco = u.Endereco
 		}
 
 		preco := 0
@@ -684,10 +749,11 @@ func pernasDe(e *Estado, itens []ItemReserva) []Perna {
 			Ate:           item.Ate,
 			// Todas as paradas de De a Ate, inclusive as intermediárias: é com
 			// elas que o coordenador verifica cidade repetida (D13).
-			Cidades:       append([]string(nil), c.Rota[item.De:item.Ate+1]...),
-			Partida:       c.Horarios[item.De],
-			Chegada:       c.Horarios[item.Ate],
-			PrecoCentavos: preco,
+			Cidades:           append([]string(nil), c.Rota[item.De:item.Ate+1]...),
+			Partida:           c.Horarios[item.De],
+			Chegada:           c.Horarios[item.Ate],
+			PrecoCentavos:     preco,
+			MotoristaEndereco: motoristaEndereco,
 		})
 	}
 	return pernas

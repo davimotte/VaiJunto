@@ -64,6 +64,14 @@ const (
 	tipoCancelamentoDecidido = "CANCELAMENTO_DECIDIDO"
 	tipoAvisoRegistrado      = "AVISO_REGISTRADO"
 	tipoAvisoEntregue        = "AVISO_ENTREGUE"
+
+	// Os dois novos do P3 (D47, D50; seção 6.4 do PROJETO_P3.md). Não existe
+	// "DECISAO_ESTORNAR": o abort do pedido no ledger é presumido do mesmo
+	// jeito que o do 2PC (D23) — quem resolve um PEDIDO_REGISTRADO sem
+	// DECISAO_CONFIRMAR é a recuperação (seção 6.5), gravando o aviso
+	// LEDGER_ESTORNAR.
+	tipoCarteiraRegistrada = "CARTEIRA_REGISTRADA"
+	tipoPedidoRegistrado   = "PEDIDO_REGISTRADO"
 )
 
 // registro é o envelope de cada linha do log (seção 4.8). Lamport é o L da
@@ -159,6 +167,9 @@ type dadosDecisaoConfirmar struct {
 	Itens         []itemLog  `json:"itens"`
 	Pernas        []pernaLog `json:"pernas"`
 	CriadaEm      time.Time  `json:"criada_em"`
+	// PedidoID é o pedido do ledger que esta decisão resolve (D50), vazio no
+	// modo P2 (D54).
+	PedidoID string `json:"pedido_id,omitempty"`
 }
 
 // pernaLog é a Perna autoritativa como ela vai ao log (seção 3.3 da API).
@@ -172,6 +183,29 @@ type pernaLog struct {
 	Partida       time.Time `json:"partida"`
 	Chegada       time.Time `json:"chegada"`
 	PrecoCentavos int       `json:"preco_centavos"`
+	// MotoristaEndereco é o endereço do motorista no ledger (D47), vazio no
+	// modo P2.
+	MotoristaEndereco string `json:"motorista_endereco,omitempty"`
+}
+
+// dadosCarteiraRegistrada é o corpo de CARTEIRA_REGISTRADA (D47; seção 8.1
+// do PROJETO_P3.md): o usuário provou a posse do endereço, e a empresa
+// associou os dois.
+type dadosCarteiraRegistrada struct {
+	Usuario  string `json:"usuario"`
+	Endereco string `json:"endereco"`
+}
+
+// dadosPedidoRegistrado é o corpo de PEDIDO_REGISTRADO (D50; seção 6.1 do
+// PROJETO_P3.md): o coordenador grava o pedido do ledger antes de
+// retransmitir o bloquear, porque há dinheiro a devolver se ele cair antes
+// de decidir (exceção à D23). Assinatura vai em base64 por json.RawMessage
+// nativo de []byte.
+type dadosPedidoRegistrado struct {
+	PedidoID      string `json:"pedido_id"`
+	ValorCentavos int    `json:"valor_centavos"`
+	Coordenador   string `json:"coordenador"`
+	Assinatura    []byte `json:"assinatura"`
 }
 
 // dadosCancelamentoDecidido é o corpo de CANCELAMENTO_DECIDIDO (seção 10.1 e
@@ -191,6 +225,10 @@ type dadosAvisoRegistrado struct {
 	Tipo     string `json:"tipo"`
 	Tx       string `json:"tx"`
 	CaronaID string `json:"carona_id,omitempty"`
+	// PedidoID só vale para LEDGER_ESTORNAR (D50, seção 6.4 do
+	// PROJETO_P3.md): os outros dois avisos de ledger acham o pedido pela
+	// Reserva, a partir do Tx.
+	PedidoID string `json:"pedido_id,omitempty"`
 }
 
 // dadosAvisoEntregue é o corpo de AVISO_ENTREGUE: o destino confirmou o
@@ -233,15 +271,16 @@ func dadosDecisaoConfirmarDe(r *Reserva) dadosDecisaoConfirmar {
 	pernas := make([]pernaLog, 0, len(r.Pernas))
 	for _, p := range r.Pernas {
 		pernas = append(pernas, pernaLog{
-			Carona:        p.CaronaID,
-			Empresa:       p.Empresa,
-			MotoristaNome: p.MotoristaNome,
-			De:            p.De,
-			Ate:           p.Ate,
-			Cidades:       p.Cidades,
-			Partida:       p.Partida,
-			Chegada:       p.Chegada,
-			PrecoCentavos: p.PrecoCentavos,
+			Carona:            p.CaronaID,
+			Empresa:           p.Empresa,
+			MotoristaNome:     p.MotoristaNome,
+			De:                p.De,
+			Ate:               p.Ate,
+			Cidades:           p.Cidades,
+			Partida:           p.Partida,
+			Chegada:           p.Chegada,
+			PrecoCentavos:     p.PrecoCentavos,
+			MotoristaEndereco: p.MotoristaEndereco,
 		})
 	}
 	return dadosDecisaoConfirmar{
@@ -251,6 +290,7 @@ func dadosDecisaoConfirmarDe(r *Reserva) dadosDecisaoConfirmar {
 		Itens:         itens,
 		Pernas:        pernas,
 		CriadaEm:      r.CriadaEm,
+		PedidoID:      r.PedidoID,
 	}
 }
 

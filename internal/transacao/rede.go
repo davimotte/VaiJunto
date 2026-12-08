@@ -134,6 +134,10 @@ const (
 	MotivoCaronaCancelada     = "CARONA_CANCELADA"
 	MotivoItinerarioInvalido  = "ITINERARIO_INVALIDO"
 	MotivoTransacaoAbortada   = "TRANSACAO_ABORTADA"
+	// MotivoMotoristaSemCarteira — D50, seção 6.3 do PROJETO_P3.md: com
+	// ledger, a perna de um motorista sem carteira registrada não pode
+	// compor a reserva.
+	MotivoMotoristaSemCarteira = "MOTORISTA_SEM_CARTEIRA"
 )
 
 // RespostaPreparar é o voto de um participante, já na forma em que o

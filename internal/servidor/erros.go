@@ -96,6 +96,14 @@ var traducaoErros = map[error]erroTraduzido{
 	// critério dos demais deste grupo, para a cobertura do teste.
 	dominio.ErrNaoCoordenador:  {protocolo.CodigoErroInterno, "Falha interna: aviso de carona cancelada é tratado entre servidores."},
 	dominio.ErrNaoParticipante: {protocolo.CodigoErroInterno, "Falha interna: aviso de carona cancelada é tratado entre servidores."},
+	// D50: o voto NÃO por falta de carteira do motorista nasce num
+	// participante remoto e é consumido pelo coordenador (seção 6.3 do
+	// PROJETO_P3.md); nunca atravessa a borda TCP. Entra aqui pelo mesmo
+	// critério dos demais deste grupo, para a cobertura do teste.
+	dominio.ErrMotoristaSemCarteira: {protocolo.CodigoErroInterno, "Falha interna: falta de carteira do motorista é tratada entre servidores."},
+	// D50, seção 6.1, passo 1: com ledger, o RESERVAR de um passageiro sem
+	// carteira registrada é recusado antes de qualquer gravação.
+	dominio.ErrCarteiraNaoRegistrada: {protocolo.CodigoCarteiraNaoRegistrada, "Você precisa registrar uma carteira antes de reservar com pagamento no ledger."},
 }
 
 // respostaDeErroDeDominio monta a resposta de erro correspondente ao erro

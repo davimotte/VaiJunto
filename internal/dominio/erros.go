@@ -169,6 +169,18 @@ var (
 	// ErrNaoParticipante — quem enviou o aviso de carona cancelada não está
 	// na lista de participantes da reserva (seção 10.2). Erro de quem chamou.
 	ErrNaoParticipante = errors.New("dominio: remetente não participa da transação")
+
+	// ErrMotoristaSemCarteira — com ledger (D50), o motorista da carona não
+	// tem endereço registrado (CARTEIRA_REGISTRADA): não há para quem pagar a
+	// perna, e o participante vota NÃO em vez de prometer um assento que o
+	// pagamento não consegue liquidar (seção 6.3 do PROJETO_P3.md).
+	ErrMotoristaSemCarteira = errors.New("dominio: motorista sem carteira registrada")
+
+	// ErrCarteiraNaoRegistrada — com ledger (D50), o passageiro do RESERVAR
+	// não tem endereço registrado: o coordenador recusa antes de gravar
+	// PEDIDO_REGISTRADO, porque não há conta para o bloquear prender (seção
+	// 6.1, passo 1, do PROJETO_P3.md).
+	ErrCarteiraNaoRegistrada = errors.New("dominio: carteira nao registrada")
 )
 
 // TodosOsErros lista todos os sentinelas exportados do domínio.
@@ -212,6 +224,8 @@ func TodosOsErros() []error {
 		ErrCaronaEmTransacao,
 		ErrNaoCoordenador,
 		ErrNaoParticipante,
+		ErrMotoristaSemCarteira,
+		ErrCarteiraNaoRegistrada,
 	}
 }
 
