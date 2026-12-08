@@ -423,6 +423,12 @@ func ligarEmpresa(t *testing.T, e *empresa, consorcio map[string]*empresa, op op
 		if err != nil {
 			t.Fatalf("empresa %s: escutar porta dos clientes: %v", e.nome, err)
 		}
+		if op.ledgerAmb != nil {
+			// Mesmo cuidado do nil gotcha de montarEmpresa: só atribui à
+			// interface do servidor TCP quando o ponteiro é de fato
+			// não-nil.
+			s.UsarLedger(e.ledger, op.prazoLedgerOuPadrao())
+		}
 		e.tcp = s
 		e.endereco = s.Endereco()
 		go func() { _ = s.Aceitar() }()

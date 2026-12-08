@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
+
 	"vaijunto/internal/carteira"
 	"vaijunto/internal/dominio"
 	"vaijunto/internal/ledger"
@@ -614,6 +617,310 @@ func TestTL10_CancelamentoDeCaronaComReservaDeOutraEmpresa(t *testing.T) {
 	}
 	if reputacao.CancelamentosTardios != 1 {
 		t.Errorf("cancelamentos tardios de joao (rotacapixaba) = %d, want 1", reputacao.CancelamentosTardios)
+	}
+
+	esperarQuiescencia(t, consorcio)
+	todas := auditoriasDe(t, consorcio)
+	verificarInvariantesP2(t, todas)
+}
+
+// caronaLedgerUmaEmpresa é caronasLedgerTresEmpresas com uma perna só, para
+// os testes de identidade e reputação do TL-11, que não precisam das três
+// empresas.
+func caronaLedgerUmaEmpresa(empresa string, precoCentavos int) ([]byte, time.Time, time.Time) {
+	agora := time.Now().In(dominio.FusoDasCidades())
+	partida := agora.Add(2 * time.Hour)
+	chegada := agora.Add(3 * time.Hour)
+	carona := fmt.Appendf(nil, `[{"id":%q,"motorista":"joao",
+		"rota":["Salvador","Feira de Santana"],"horarios":[%q,%q],
+		"assentos":1,"precos_centavos":[%d]}]`,
+		empresa+":car-1", partida.Format(time.RFC3339), chegada.Format(time.RFC3339), precoCentavos)
+	return carona, partida, chegada
+}
+
+// TestTL11_RegistroDuplicadoEMigracaoComReputacaoIntacta é o TL-11 (seção
+// 12.3 do PROJETO_P3.md): uma chave nova para um CPF já registrado é
+// recusada com IDENTIDADE_JA_REGISTRADA (D53, Identidade.sol); a migração
+// com a chave antiga passa para a nova empresa sem tocar a reputação já
+// construída — a garantia inteira de D53 é essa: trocar de empresa não é
+// trocar de identidade.
+func TestTL11_RegistroDuplicadoEMigracaoComReputacaoIntacta(t *testing.T) {
+	amb := novoAmbienteLedger(t, time.Hour, 24*time.Hour)
+	const preco = 2000
+	carona, _, chegada := caronaLedgerUmaEmpresa("vaijunto", preco)
+	consorcio := subirConsorcioP2(t, opcoesConsorcio{
+		// rotacapixaba entra vazia: é só o destino da migração de joao, sem
+		// caronas próprias neste teste.
+		caronas:            map[string][]byte{"vaijunto": carona, "rotacapixaba": {'[', ']'}},
+		auditoria:          true,
+		ledgerAmb:          amb,
+		intervaloConclusao: 50 * time.Millisecond,
+	})
+	vj, rc := consorcio["vaijunto"], consorcio["rotacapixaba"]
+	ctx := context.Background()
+
+	maria := registrarUsuarioLedger(t, amb, vj, "maria", preco)
+
+	// joao é registrado aqui, e não por registrarUsuarioLedger, porque o
+	// teste precisa do hashIdentidade exato para tentar reaproveitá-lo numa
+	// chave nova a seguir — hashIdentidade representa "o CPF de joao".
+	chaveJoao, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatalf("GenerateKey joao: %v", err)
+	}
+	enderecoJoao := crypto.PubkeyToAddress(chaveJoao.PublicKey)
+	hashIdentidade := crypto.Keccak256Hash([]byte("joao-cpf-fixo-tl11"))
+	if _, err := vj.ledger.Registrar(ctx, enderecoJoao, hashIdentidade); err != nil {
+		t.Fatalf("Registrar joao: %v", err)
+	}
+	if err := vj.estado.RegistrarCarteira("joao", enderecoJoao.Hex()); err != nil {
+		t.Fatalf("RegistrarCarteira joao: %v", err)
+	}
+	joao := usuarioLedger{chave: chaveJoao, endereco: enderecoJoao}
+
+	// Uma viagem completa de verdade, para joao ter reputação a perder caso a
+	// migração a resetasse por engano.
+	pedidoID := pedidoLedgerNovo(t)
+	assinaturaBloquear := assinarBloquear(t, amb, maria, pedidoID, preco, "vaijunto")
+	reservaFeita, _, err := vj.coordenador.ReservarLedger(context.Background(),
+		dominio.Passageiro{Ref: "vaijunto:maria", Nome: "Maria Souza"}, "maria",
+		[]dominio.ItemReserva{{CaronaID: "vaijunto:car-1", De: 0, Ate: 1}},
+		maria.endereco, pedidoID, preco, assinaturaBloquear)
+	if err != nil {
+		t.Fatalf("ReservarLedger: %v", err)
+	}
+	esperarSituacaoLedger(t, amb, vj.ledger, reservaFeita.ID, ledger.SituacaoVinculado)
+
+	amb.AvancarTempo(t, time.Until(chegada)+time.Minute)
+	if _, err := vj.ledger.Concluir(ctx, reservaFeita.ID); err != nil {
+		t.Fatalf("Concluir: %v", err)
+	}
+	esperarSituacaoLedger(t, amb, vj.ledger, reservaFeita.ID, ledger.SituacaoConcluido)
+
+	digestAvaliar, err := carteira.DigestAvaliar(amb.chainID, amb.contrato, reservaFeita.ID, joao.endereco, 5)
+	if err != nil {
+		t.Fatalf("DigestAvaliar: %v", err)
+	}
+	assinaturaAvaliar, err := carteira.Assinar(maria.chave, digestAvaliar)
+	if err != nil {
+		t.Fatalf("Assinar AVALIAR: %v", err)
+	}
+	if _, err := vj.ledger.Avaliar(ctx, reservaFeita.ID, joao.endereco, 5, assinaturaAvaliar); err != nil {
+		t.Fatalf("Avaliar: %v", err)
+	}
+
+	antes, err := vj.ledger.Reputacao(ctx, joao.endereco)
+	if err != nil {
+		t.Fatalf("Reputacao (antes): %v", err)
+	}
+	if antes.Avaliacoes != 1 {
+		t.Fatalf("avaliações de joao antes da migração = %d, want 1", antes.Avaliacoes)
+	}
+
+	// Uma chave NOVA para o mesmo CPF (mesmo hashIdentidade), em outra
+	// empresa: o contrato recusa — ninguém reabre a própria reputação do
+	// zero só trocando de chave.
+	chaveNova, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatalf("GenerateKey chaveNova: %v", err)
+	}
+	enderecoNovo := crypto.PubkeyToAddress(chaveNova.PublicKey)
+	_, err = rc.ledger.Registrar(ctx, enderecoNovo, hashIdentidade)
+	if !errors.Is(err, ledger.ErrIdentidadeJaRegistrada) {
+		t.Fatalf("Registrar com chave nova para CPF já registrado: err = %v, want ErrIdentidadeJaRegistrada", err)
+	}
+
+	// Migração com a chave ANTIGA: passa, e a reputação não muda.
+	nonce, err := rc.ledger.Nonce(ctx, joao.endereco)
+	if err != nil {
+		t.Fatalf("Nonce: %v", err)
+	}
+	digestMigrar, err := carteira.DigestMigrar(amb.chainID, amb.contrato, "rotacapixaba", new(big.Int).SetUint64(nonce))
+	if err != nil {
+		t.Fatalf("DigestMigrar: %v", err)
+	}
+	assinaturaMigrar, err := carteira.Assinar(joao.chave, digestMigrar)
+	if err != nil {
+		t.Fatalf("Assinar MIGRAR: %v", err)
+	}
+	if _, err := rc.ledger.Migrar(ctx, joao.endereco, "rotacapixaba", assinaturaMigrar); err != nil {
+		t.Fatalf("Migrar: %v", err)
+	}
+
+	usuario, err := vj.ledger.Usuario(ctx, joao.endereco)
+	if err != nil {
+		t.Fatalf("Usuario: %v", err)
+	}
+	if usuario.Empresa != "rotacapixaba" {
+		t.Errorf("empresa de joao depois da migração = %q, want rotacapixaba", usuario.Empresa)
+	}
+
+	depois, err := vj.ledger.Reputacao(ctx, joao.endereco)
+	if err != nil {
+		t.Fatalf("Reputacao (depois): %v", err)
+	}
+	if depois.Avaliacoes != antes.Avaliacoes || depois.SomaNotas != antes.SomaNotas {
+		t.Errorf("reputação mudou com a migração: antes = %+v, depois = %+v", antes, depois)
+	}
+
+	esperarQuiescencia(t, consorcio)
+	todas := auditoriasDe(t, consorcio)
+	verificarInvariantesP2(t, todas)
+}
+
+// TestFluxoCompletoComLedgerPeloProtocolo é o teste de fumaça da fase P3-4
+// (seção 14 do PROJETO_P3.md): carteira, créditos, busca, reserva, conclusão
+// e avaliação, tudo pelo protocolo v3 de verdade — uma conexão TCP, como um
+// CLI faria —, e não pelo Coordenador direto como os demais TL-*. É esta
+// cobertura que falta às pontas (servidor/carteira.go e as mensagens
+// REGISTRAR_CARTEIRA, COMPRAR_CREDITOS e AVALIAR), que nenhum TL anterior
+// exercitava pela rede.
+func TestFluxoCompletoComLedgerPeloProtocolo(t *testing.T) {
+	amb := novoAmbienteLedger(t, time.Hour, 24*time.Hour)
+	const preco = 2500
+	carona, partida, chegada := caronaLedgerUmaEmpresa("vaijunto", preco)
+	consorcio := subirConsorcioP2(t, opcoesConsorcio{
+		caronas:            map[string][]byte{"vaijunto": carona},
+		tcp:                true,
+		busca:              true,
+		auditoria:          true,
+		ledgerAmb:          amb,
+		intervaloConclusao: 50 * time.Millisecond,
+	})
+	vj := consorcio["vaijunto"]
+	ctx := context.Background()
+
+	// joao (motorista) é registrado direto no ledger, fora do protocolo: o
+	// que este teste afirma pela rede é o lado do passageiro.
+	registrarUsuarioLedger(t, amb, vj, "joao", 0)
+
+	c := conectar(t, vj.endereco)
+	login := c.entrar("maria", "abcd")
+	if login.Ledger == nil {
+		t.Fatalf("LOGIN sem ledger: ChainID = %+v, want não-nulo com --ledger", login.Ledger)
+	}
+	if login.Endereco != "" {
+		t.Fatalf("LOGIN.endereco = %q, want vazio (maria ainda não registrou carteira)", login.Endereco)
+	}
+
+	// 1) Carteira (seção 8.1): maria registra uma chave nova.
+	chaveMaria, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatalf("GenerateKey maria: %v", err)
+	}
+	enderecoMaria := crypto.PubkeyToAddress(chaveMaria.PublicKey)
+	digestRegistro, err := carteira.DigestRegistro(
+		big.NewInt(login.Ledger.ChainID), common.HexToAddress(login.Ledger.Contrato), "vaijunto", "maria", enderecoMaria)
+	if err != nil {
+		t.Fatalf("DigestRegistro: %v", err)
+	}
+	assinaturaRegistro, err := carteira.Assinar(chaveMaria, digestRegistro)
+	if err != nil {
+		t.Fatalf("Assinar REGISTRO: %v", err)
+	}
+	var registroResp protocolo.RegistrarCarteiraResposta
+	c.exigirOK(protocolo.TipoRegistrarCarteira, protocolo.RegistrarCarteiraRequisicao{
+		Endereco:   enderecoMaria.Hex(),
+		Assinatura: carteira.CodificarAssinatura(assinaturaRegistro),
+	}, &registroResp)
+	if registroResp.Endereco != enderecoMaria.Hex() {
+		t.Fatalf("REGISTRAR_CARTEIRA.endereco = %q, want %q", registroResp.Endereco, enderecoMaria.Hex())
+	}
+
+	// 2) Créditos (seção 11.2): compra o valor exato da viagem.
+	var saldoResp protocolo.ComprarCreditosResposta
+	c.exigirOK(protocolo.TipoComprarCreditos, protocolo.ComprarCreditosRequisicao{ValorCentavos: preco}, &saldoResp)
+	if saldoResp.SaldoCentavos != preco {
+		t.Fatalf("COMPRAR_CREDITOS.saldo_centavos = %d, want %d", saldoResp.SaldoCentavos, preco)
+	}
+	var consultaResp protocolo.ConsultarSaldoResposta
+	c.exigirOK(protocolo.TipoConsultarSaldo, vazio, &consultaResp)
+	if consultaResp.SaldoCentavos != preco {
+		t.Fatalf("CONSULTAR_SALDO.saldo_centavos = %d, want %d", consultaResp.SaldoCentavos, preco)
+	}
+
+	// 3) Busca (seção 5.8): a mesma consulta de sempre, agora sobre uma
+	// empresa em modo ledger.
+	var buscaResp protocolo.BuscarItinerariosResposta
+	c.exigirOK(protocolo.TipoBuscarItinerarios, protocolo.BuscarItinerariosRequisicao{
+		Origem: "Salvador", Destino: "Feira de Santana", Data: partida.Format("2006-01-02"),
+	}, &buscaResp)
+	if len(buscaResp.Itinerarios) != 1 {
+		t.Fatalf("BUSCAR_ITINERARIOS: %d itinerários, want 1", len(buscaResp.Itinerarios))
+	}
+
+	// 4) Reserva (seção 11.1, D50): maria assina BLOQUEAR para o valor exato
+	// do itinerário encontrado.
+	pedidoIDBrutos, pedidoIDTexto, err := carteira.GerarPedidoID()
+	if err != nil {
+		t.Fatalf("GerarPedidoID: %v", err)
+	}
+	digestBloquear, err := carteira.DigestBloquear(
+		amb.chainID, amb.contrato, pedidoIDBrutos, big.NewInt(int64(preco)), "vaijunto")
+	if err != nil {
+		t.Fatalf("DigestBloquear: %v", err)
+	}
+	assinaturaBloquear, err := carteira.Assinar(chaveMaria, digestBloquear)
+	if err != nil {
+		t.Fatalf("Assinar BLOQUEAR: %v", err)
+	}
+	var reservaResp protocolo.ReservarResposta
+	c.exigirOK(protocolo.TipoReservar, protocolo.ReservarRequisicao{
+		Trechos: []protocolo.ItemReserva{{CaronaID: "vaijunto:car-1", De: 0, Ate: 1}},
+		Pedido: &protocolo.PedidoLedger{
+			PedidoID:      pedidoIDTexto,
+			ValorCentavos: preco,
+			Assinatura:    carteira.CodificarAssinatura(assinaturaBloquear),
+		},
+	}, &reservaResp)
+	if reservaResp.PrecoTotalCentavos != preco {
+		t.Fatalf("RESERVAR.preco_total_centavos = %d, want %d", reservaResp.PrecoTotalCentavos, preco)
+	}
+	esperarSituacaoLedger(t, amb, vj.ledger, reservaResp.ReservaID, ledger.SituacaoVinculado)
+
+	// 5) Conclusão (seção 6.6): avança o relógio da cadeia até depois da
+	// chegada e chama Concluir direto, como a tarefa periódica chamaria se o
+	// tempo real também tivesse passado (mesma ressalva de TestTL2).
+	amb.AvancarTempo(t, time.Until(chegada)+time.Minute)
+	if _, err := vj.ledger.Concluir(ctx, reservaResp.ReservaID); err != nil {
+		t.Fatalf("Concluir: %v", err)
+	}
+	esperarSituacaoLedger(t, amb, vj.ledger, reservaResp.ReservaID, ledger.SituacaoConcluido)
+
+	var listaResp protocolo.ListarMinhasReservasResposta
+	c.exigirOK(protocolo.TipoListarMinhasReservas, protocolo.ListarMinhasReservasRequisicao{}, &listaResp)
+	if len(listaResp.Reservas) != 1 {
+		t.Fatalf("LISTAR_MINHAS_RESERVAS: %d reservas, want 1", len(listaResp.Reservas))
+	}
+	reserva := listaResp.Reservas[0]
+	if reserva.Pagamento != ledger.SituacaoConcluido.String() {
+		t.Errorf("LISTAR_MINHAS_RESERVAS.pagamento = %q, want %q", reserva.Pagamento, ledger.SituacaoConcluido.String())
+	}
+	if len(reserva.Trechos) != 1 || reserva.Trechos[0].Endereco == "" {
+		t.Fatalf("LISTAR_MINHAS_RESERVAS: trecho sem endereço do motorista: %+v", reserva.Trechos)
+	}
+	motoristaEndereco := common.HexToAddress(reserva.Trechos[0].Endereco)
+
+	// 6) Avaliação (D53): maria assina AVALIAR para joao, pelo protocolo.
+	digestAvaliar, err := carteira.DigestAvaliar(amb.chainID, amb.contrato, reserva.ReservaID, motoristaEndereco, 5)
+	if err != nil {
+		t.Fatalf("DigestAvaliar: %v", err)
+	}
+	assinaturaAvaliar, err := carteira.Assinar(chaveMaria, digestAvaliar)
+	if err != nil {
+		t.Fatalf("Assinar AVALIAR: %v", err)
+	}
+	c.exigirOK(protocolo.TipoAvaliar, protocolo.AvaliarRequisicao{
+		ReservaID:  reserva.ReservaID,
+		CaronaID:   reserva.Trechos[0].CaronaID,
+		Nota:       5,
+		Assinatura: carteira.CodificarAssinatura(assinaturaAvaliar),
+	}, nil)
+
+	var reputacaoResp protocolo.ConsultarReputacaoResposta
+	c.exigirOK(protocolo.TipoConsultarReputacao, protocolo.ConsultarReputacaoRequisicao{Endereco: motoristaEndereco.Hex()}, &reputacaoResp)
+	if reputacaoResp.Avaliacoes != 1 || reputacaoResp.MediaNotas != 5 {
+		t.Errorf("CONSULTAR_REPUTACAO = %+v, want 1 avaliação com média 5", reputacaoResp)
 	}
 
 	esperarQuiescencia(t, consorcio)
