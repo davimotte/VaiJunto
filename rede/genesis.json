@@ -1,0 +1,20 @@
+{
+  "config" : {
+    "chainId" : 502,
+    "berlinBlock" : 0,
+    "zeroBaseFee" : true,
+    "contractSizeLimit" : 2147483647,
+    "qbft" : {
+      "blockperiodseconds" : 2,
+      "epochlength" : 30000,
+      "requesttimeoutseconds" : 4
+    }
+  },
+  "nonce" : "0x0",
+  "timestamp" : "0x0",
+  "gasLimit" : "0x1fffffffffffff",
+  "difficulty" : "0x1",
+  "coinbase" : "0x0000000000000000000000000000000000000000",
+  "alloc" : { },
+  "extraData" : "0xf87aa00000000000000000000000000000000000000000000000000000000000000000f8549465c5e140f04e71ab399c4857dc999f8565c8dd92948cebab748734bdafae70d87fed6d32fc74db2d51940a0f18ebc0f0cdafcfcd6ed674d93c16be153a6e942119dd3e0e1a00fb46b6e99318817f775adec8e1c080c0"
+}

@@ -1,0 +1,80 @@
+# Rede do ledger (D43, D44): 4 validadores Besu com QBFT, numa unica maquina
+# (secao 13.4 do PROJETO_P3.md). Separado do docker-compose.yml do P2, que so
+# sera unificado na fase P3-6.
+#
+# rede/genesis.json e rede/nos/<nome>/{key,static-nodes.json} sao gerados uma
+# vez por rede/gerar.sh e versionados (secao 13.1): toda demonstracao usa a
+# mesma rede. Os dados de cada no (o que o Besu escreve em execucao) ficam em
+# estado/besu-<nome>/, de fora do git (D37), igual aos logs das empresas.
+#
+# --Xdns-enabled e --Xdns-update-enabled: o static-nodes.json de cada no lista
+# os outros pelo nome do servico (besu-rotacapixaba, por exemplo), nao por IP;
+# sem essas flags o Besu exige IP literal no enode.
+#
+# RPC HTTP com ETH,NET,QBFT,ADMIN,WEB3,TXPOOL (os comandos do auditor e dos
+# scripts desta fase, mais a administracao da rede). --host-allowlist=* e
+# --rpc-http-cors-origins=* porque a rede e isolada numa rede Docker interna,
+# sem exposicao externa alem das portas publicadas abaixo.
+x-besu: &besu
+  image: hyperledger/besu:26.11.3
+  command:
+    - --genesis-file=/config/genesis.json
+    - --data-path=/dados
+    - --node-private-key-file=/config/key
+    - --min-gas-price=0
+    - --p2p-host=0.0.0.0
+    - --p2p-port=30303
+    - --Xdns-enabled=true
+    - --Xdns-update-enabled=true
+    - --rpc-http-enabled=true
+    - --rpc-http-host=0.0.0.0
+    - --rpc-http-port=8545
+    - --rpc-http-api=ETH,NET,QBFT,ADMIN,WEB3,TXPOOL
+    - --rpc-http-cors-origins=*
+    - --host-allowlist=*
+    - --logging=INFO
+
+services:
+  besu-vaijunto:
+    <<: *besu
+    container_name: besu-vaijunto
+    volumes:
+      - ./rede/genesis.json:/config/genesis.json:ro
+      - ./rede/nos/vaijunto/key:/config/key:ro
+      - ./estado/besu-vaijunto:/dados
+      - ./rede/nos/vaijunto/static-nodes.json:/dados/static-nodes.json:ro
+    ports:
+      - "18545:8545"
+
+  besu-rotacapixaba:
+    <<: *besu
+    container_name: besu-rotacapixaba
+    volumes:
+      - ./rede/genesis.json:/config/genesis.json:ro
+      - ./rede/nos/rotacapixaba/key:/config/key:ro
+      - ./estado/besu-rotacapixaba:/dados
+      - ./rede/nos/rotacapixaba/static-nodes.json:/dados/static-nodes.json:ro
+    ports:
+      - "18546:8545"
+
+  besu-rotafluminense:
+    <<: *besu
+    container_name: besu-rotafluminense
+    volumes:
+      - ./rede/genesis.json:/config/genesis.json:ro
+      - ./rede/nos/rotafluminense/key:/config/key:ro
+      - ./estado/besu-rotafluminense:/dados
+      - ./rede/nos/rotafluminense/static-nodes.json:/dados/static-nodes.json:ro
+    ports:
+      - "18547:8545"
+
+  besu-consorcio:
+    <<: *besu
+    container_name: besu-consorcio
+    volumes:
+      - ./rede/genesis.json:/config/genesis.json:ro
+      - ./rede/nos/consorcio/key:/config/key:ro
+      - ./estado/besu-consorcio:/dados
+      - ./rede/nos/consorcio/static-nodes.json:/dados/static-nodes.json:ro
+    ports:
+      - "18548:8545"
