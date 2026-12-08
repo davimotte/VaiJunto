@@ -28,6 +28,7 @@ diz o que muda nas decisões do P2.
 13. [Rede, contêineres e laboratório](#13-rede-contêineres-e-laboratório)
 14. [Fases e estado](#14-fases-e-estado)
 15. [Limites e trabalho futuro](#15-limites-e-trabalho-futuro)
+16. [Resultado da fase P3-0](#16-resultado-da-fase-p3-0)
 
 ---
 
@@ -817,28 +818,38 @@ outros 3 não reconhecem. Os blocos dele não reúnem selos, e os blocos dos out
 não se encaixam na história dele. Ele fica isolado, e a rede segue com os 3
 honestos. Nenhuma intervenção manual é necessária para a **rejeição**.
 
-**Encenação no Besu: a definir na fase P3-0.** Candidatas, na ordem de
-preferência:
+**Encenação escolhida: candidata 1** (confirmada na fase P3-0, `scripts/adulterar.sh`).
+Para o nó, exporta a cadeia (`besu blocks export`), altera um byte no meio do
+arquivo exportado (cai dentro do cabeçalho de um bloco intermediário), recria o
+diretório de dados do zero e importa o arquivo adulterado
+(`besu blocks import`). O próprio Besu recusa a importação **antes mesmo de o
+nó voltar à rede**: `BftValidatorsValidationRule` rejeita o cabeçalho
+("Incorrect validators") e `AncestryValidationRule` rejeita o encadeamento
+("Parent hash ... does not match"), e o processo de importação termina com
+`Error importing block N`. O nó fica só com os blocos anteriores ao ponto
+adulterado (válidos, porque não foram tocados). Ao religar, ele sincroniza o
+resto da história verdadeira com os pares e volta a votar normalmente —
+nenhuma intervenção manual foi necessária, nem para rejeitar a adulteração nem
+para a recuperação.
 
-1. Parar o nó, exportar a cadeia (`besu blocks export`), alterar uma transação
-   num bloco antigo, recriar o diretório de dados e importar o arquivo
-   adulterado. Esperado: o próprio Besu recusa o bloco alterado na importação.
-   Depois, o nó volta à rede e sincroniza a história verdadeira dos pares.
 2. Subir o nó com uma genesis adulterada (por exemplo, um saldo inicial
-   inventado). Esperado: os pares recusam o nó (genesis diferente), e o auditor
-   aponta a divergência na altura 0. Esta sempre funciona e é a alternativa
-   garantida.
-
-O resultado do experimento e o roteiro escolhido entram aqui, com o script
-`scripts/adulterar.sh`.
+   inventado): não foi necessária, por a candidata 1 ter funcionado como
+   previsto. Fica registrada como alternativa garantida, caso a demonstração
+   precise de um roteiro ainda mais simples de narrar.
 
 ### 9.4 Relógios
 
 O tempo do bloco vem do relógio do proponente, e os demais validadores recusam
 um bloco cujo tempo esteja muito à frente do deles. Diferente do P2, os
 relógios das máquinas do laboratório **precisam estar aproximadamente
-sincronizados** (NTP), ou os blocos de um nó adiantado são recusados. A
-tolerância exata do Besu é verificada na fase P3-0.
+sincronizados** (NTP), ou os blocos de um nó adiantado são recusados.
+
+A tolerância, confirmada no código-fonte do Besu na fase P3-0
+(`QbftBlockHeaderValidationRulesetFactory`, que monta a regra
+`new TimestampBoundedByFutureParameter(1)`), é de **1 segundo**: um validador
+rejeita qualquer bloco cujo timestamp esteja mais de 1s adiantado em relação ao
+próprio relógio. É uma tolerância estreita — reforça que o NTP não é opcional
+no laboratório.
 
 Mesmo assim, o tempo continua sem **ordenar** eventos: a ordem é a do consenso.
 O tempo do bloco é um dado verificado por 3 de 4 validadores e igual para todos,
@@ -1025,7 +1036,7 @@ Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão nova do Claude C
 
 | Fase | Entregável | Critério de pronto | Quando | Estado |
 |---|---|---|---|---|
-| P3-0 | Rede Besu | 4 nós num compose; TN-1, TN-2, TN-3 à mão; adulteração decidida e roteirizada (D56, seção 9.3); tolerância de relógio anotada | 08/12 manhã | ⬜ |
+| P3-0 | Rede Besu | 4 nós num compose; TN-1, TN-2, TN-3 à mão; adulteração decidida e roteirizada (D56, seção 9.3); tolerância de relógio anotada | 08/12 manhã | ✅ |
 | P3-1 | Contrato | Seção 5 em Solidity; TC-1 a TC-14 passam com `forge test` | 08/12 tarde | ⬜ |
 | P3-2 | Ledger em Go | `carteira`, `ledger`, bindings, `vjimplantar`; TL-1 passa | 08/12 noite | ⬜ |
 | P3-3 | Pagamento e cancelamentos | Seções 6 e 7 no servidor; TL-2 a TL-10 e TL-12 passam | 09/12 manhã | ⬜ |
@@ -1063,3 +1074,78 @@ contrato, avaliação assinada, auditor, queda e adulteração.
   dinheiro do pedido também preso enquanto o coordenador estiver fora.
 - **Entrada e saída de empresas** e de validadores (o QBFT suporta votação de
   validadores; o contrato teria de suportar operadores dinâmicos).
+
+---
+
+## 16. Resultado da fase P3-0
+
+Rede Besu (imagem `hyperledger/besu:26.11.3`) com QBFT e 4 validadores
+(`vaijunto`, `rotacapixaba`, `rotafluminense`, `consorcio`), em
+`docker-compose.ledger.yml`. Genesis e chaves gerados por `rede/gerar.sh`
+(`besu operator generate-blockchain-config` em contêiner) e versionados em
+`rede/genesis.json` e `rede/nos/<nome>/`. Dados de execução de cada nó em
+`estado/besu-<nome>/`, fora do git, como os logs das empresas (D37).
+
+### Pergunta 1 — queda e volta
+
+Com `scripts/rede-altura.sh`, `scripts/rede-derrubar.sh` e
+`scripts/rede-religar.sh`:
+
+| Passo | Observado |
+|---|---|
+| 4 nós no ar | Mesma altura e mesmo hash nos 4 (`eth_getBlockByNumber`, `latest`) |
+| Derruba 1 (`consorcio`) | Os 3 restantes continuam subindo a altura |
+| Derruba o 2º (`rotafluminense`) | A altura para nos 2 restantes; confirmado parada por ~20s |
+| Religa 1 (`consorcio`) | Volta a 3 validadores no ar, mas a produção de blocos **não recomeça de imediato** |
+| Religa o 2º (`rotafluminense`) | Volta a 4; convergem na mesma altura e hash |
+
+**Observação além do esperado pela seção 9.2:** depois de religar e voltar a 3
+validadores (quórum suficiente, 3 de 4), a rede ficou mais de 1 minuto sem
+produzir bloco antes de voltar a subir. A causa é o **backoff exponencial do
+timeout de rodada do QBFT** (`requesttimeoutseconds`): durante a queda de 2
+nós, cada tentativa de rodada falhou e dobrou o timeout da próxima; ao
+religar, a rodada em curso ainda carrega esse timeout acumulado, e só depois
+dele expirar uma nova rodada (com timeout menor) consegue reunir o quórum. A
+rede se recupera sozinha, mas não instantaneamente — vale mencionar na
+demonstração para não parecer que a rede travou.
+
+### Pergunta 2 — adulteração (D56)
+
+A candidata 1 da seção 9.3 funcionou dentro de poucos minutos, sem precisar da
+candidata 2: `scripts/adulterar.sh <nome>` para o nó, exporta a cadeia,
+altera um byte no meio do arquivo exportado, recria o diretório de dados e
+tenta reimportar.
+
+A rejeição aconteceu **na própria importação local**, antes de o nó sequer
+tentar voltar à rede:
+
+```
+Invalid block header: Incorrect validators. Expected [...] but got [...]
+Invalid block header: Parent hash 0x2c53... does not match supplied parent header 0xad7b...
+java.lang.RuntimeException: Error importing block 34
+```
+
+A alteração mudou o cabeçalho de um bloco no meio da cadeia; o Besu recusou
+tanto a lista de validadores quanto o encadeamento de hash (D56), e a
+importação parou no primeiro bloco inválido. O nó ficou só com o prefixo
+intacto da cadeia (anterior ao ponto adulterado). Ao religar
+(`docker compose start`), ele sincronizou o resto da história verdadeira a
+partir dos outros 3 e voltou a votar, sem nenhuma intervenção manual — nem
+para a rejeição, nem para a recuperação.
+
+### Pergunta 3 — tolerância de relógio
+
+Confirmada no código-fonte do Besu (`besu-eth/besu`, repositório atual da
+imagem oficial), em
+`consensus/qbft/src/main/java/.../QbftBlockHeaderValidationRulesetFactory.java`:
+a regra `new TimestampBoundedByFutureParameter(1)` rejeita qualquer bloco cujo
+timestamp esteja mais de **1 segundo** adiantado em relação ao relógio do
+validador que o avalia (`ethereum/core/.../TimestampBoundedByFutureParameter.java`).
+É uma tolerância apertada: o NTP nas 4 máquinas do laboratório não é
+opcional (seção 9.4).
+
+### Pendência para a fase P3-6
+
+`docker-compose.ledger.yml` ainda é separado do `docker-compose.yml` do P2,
+como previsto (seção 13.4); a unificação e o roteiro de laboratório
+(seção 13.5) ficam para a fase P3-6.
