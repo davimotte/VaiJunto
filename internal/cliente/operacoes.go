@@ -70,6 +70,16 @@ func (c *Conexao) CancelarCarona(caronaID string) (protocolo.CancelarCaronaRespo
 	return resposta, err
 }
 
+// CancelarCaronaComAssinatura é o CancelarCarona do modo ledger (seção 7.2
+// do PROJETO_P3.md; D52): a mesma operação, com a mensagem
+// CANCELAR_CARONA assinada pelo motorista.
+func (c *Conexao) CancelarCaronaComAssinatura(caronaID, assinatura string) (protocolo.CancelarCaronaResposta, error) {
+	var resposta protocolo.CancelarCaronaResposta
+	err := c.executar(protocolo.TipoCancelarCarona,
+		protocolo.CancelarCaronaRequisicao{CaronaID: caronaID, Assinatura: assinatura}, &resposta)
+	return resposta, err
+}
+
 // BuscarItinerarios consulta itinerários diretos e com baldeação (seção 5.8).
 //
 // A resposta é informativa e não reserva nada (D07): entre esta chamada e a
@@ -94,6 +104,17 @@ func (c *Conexao) Reservar(trechos []protocolo.ItemReserva) (protocolo.ReservarR
 	return resposta, err
 }
 
+// ReservarComPagamento é o Reservar do modo ledger (seção 11.1 do
+// PROJETO_P3.md; D50): o mesmo RESERVAR, com o bloqueio assinado pelo
+// passageiro (mensagem BLOQUEAR, seção 5.5). Método separado de Reservar,
+// como no servidor (D54): o CLI sem carteira registrada nunca precisa saber
+// que este caminho existe.
+func (c *Conexao) ReservarComPagamento(trechos []protocolo.ItemReserva, pedido protocolo.PedidoLedger) (protocolo.ReservarResposta, error) {
+	var resposta protocolo.ReservarResposta
+	err := c.executar(protocolo.TipoReservar, protocolo.ReservarRequisicao{Trechos: trechos, Pedido: &pedido}, &resposta)
+	return resposta, err
+}
+
 // ListarMinhasReservas devolve as reservas do passageiro autenticado
 // (seção 5.10).
 func (c *Conexao) ListarMinhasReservas(incluirCanceladas bool) (protocolo.ListarMinhasReservasResposta, error) {
@@ -108,5 +129,72 @@ func (c *Conexao) CancelarReserva(reservaID string) (protocolo.CancelarReservaRe
 	var resposta protocolo.CancelarReservaResposta
 	err := c.executar(protocolo.TipoCancelarReserva,
 		protocolo.CancelarReservaRequisicao{ReservaID: reservaID}, &resposta)
+	return resposta, err
+}
+
+// CancelarReservaComAssinatura é o CancelarReserva do modo ledger (seção
+// 7.1 do PROJETO_P3.md; D52): a mesma operação, com a mensagem CANCELAR
+// assinada pelo passageiro.
+func (c *Conexao) CancelarReservaComAssinatura(reservaID, assinatura string) (protocolo.CancelarReservaResposta, error) {
+	var resposta protocolo.CancelarReservaResposta
+	err := c.executar(protocolo.TipoCancelarReserva,
+		protocolo.CancelarReservaRequisicao{ReservaID: reservaID, Assinatura: assinatura}, &resposta)
+	return resposta, err
+}
+
+// Operações novas do protocolo v3 (seção 11.2 do PROJETO_P3.md).
+
+// RegistrarCarteira executa REGISTRAR_CARTEIRA (seção 8.1).
+func (c *Conexao) RegistrarCarteira(endereco, assinatura, assinaturaMigracao string) (protocolo.RegistrarCarteiraResposta, error) {
+	var resposta protocolo.RegistrarCarteiraResposta
+	err := c.executar(protocolo.TipoRegistrarCarteira, protocolo.RegistrarCarteiraRequisicao{
+		Endereco:           endereco,
+		Assinatura:         assinatura,
+		AssinaturaMigracao: assinaturaMigracao,
+	}, &resposta)
+	return resposta, err
+}
+
+// ConsultarSaldo lê o saldo do usuário autenticado.
+func (c *Conexao) ConsultarSaldo() (protocolo.ConsultarSaldoResposta, error) {
+	var resposta protocolo.ConsultarSaldoResposta
+	err := c.executar(protocolo.TipoConsultarSaldo, vazio, &resposta)
+	return resposta, err
+}
+
+// ComprarCreditos simula o pagamento externo e emite créditos para o
+// passageiro autenticado.
+func (c *Conexao) ComprarCreditos(valorCentavos int) (protocolo.ComprarCreditosResposta, error) {
+	var resposta protocolo.ComprarCreditosResposta
+	err := c.executar(protocolo.TipoComprarCreditos, protocolo.ComprarCreditosRequisicao{ValorCentavos: valorCentavos}, &resposta)
+	return resposta, err
+}
+
+// Avaliar registra a nota do passageiro para o motorista de um trecho.
+func (c *Conexao) Avaliar(reservaID, caronaID string, nota int, assinatura string) error {
+	return c.executar(protocolo.TipoAvaliar, protocolo.AvaliarRequisicao{
+		ReservaID: reservaID, CaronaID: caronaID, Nota: nota, Assinatura: assinatura,
+	}, &protocolo.AvaliarResposta{})
+}
+
+// RegistrarAusencia registra a ausência de um passageiro, assinada pelo
+// motorista.
+func (c *Conexao) RegistrarAusencia(reservaID, assinatura string) error {
+	return c.executar(protocolo.TipoRegistrarAusencia, protocolo.RegistrarAusenciaRequisicao{
+		ReservaID: reservaID, Assinatura: assinatura,
+	}, &protocolo.RegistrarAusenciaResposta{})
+}
+
+// Denunciar registra uma denúncia entre dois participantes da mesma viagem.
+func (c *Conexao) Denunciar(reservaID, alvo string, motivo int, assinatura string) error {
+	return c.executar(protocolo.TipoDenunciar, protocolo.DenunciarRequisicao{
+		ReservaID: reservaID, Alvo: alvo, Motivo: motivo, Assinatura: assinatura,
+	}, &protocolo.DenunciarResposta{})
+}
+
+// ConsultarReputacao lê os contadores públicos de reputação de um endereço.
+func (c *Conexao) ConsultarReputacao(endereco string) (protocolo.ConsultarReputacaoResposta, error) {
+	var resposta protocolo.ConsultarReputacaoResposta
+	err := c.executar(protocolo.TipoConsultarReputacao, protocolo.ConsultarReputacaoRequisicao{Endereco: endereco}, &resposta)
 	return resposta, err
 }

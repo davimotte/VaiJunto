@@ -5,21 +5,35 @@
 // LOGOUT. Um processo por operação abriria uma conexão por comando e obrigaria
 // a autenticar toda vez, esvaziando o argumento de D08 — que é justamente a
 // conexão persistente tornar o token de sessão desnecessário.
+//
+// Desde a fase P3-4 (seção 8.1 do PROJETO_P3.md), com ledger ligado no
+// servidor, o cliente também cria ou abre a carteira local e assina as
+// mensagens de BLOQUEAR, CANCELAR, AVALIAR etc. (D47, D48): a chave privada
+// nunca sai deste processo.
 package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
+	"math/big"
 	"os"
 	"time"
 
 	_ "time/tzdata" // fusos embutidos no binário: a imagem Alpine do cliente não traz tzdata, e sem eles dominio.FusoDasCidades cairia no deslocamento fixo.
 
+	"github.com/ethereum/go-ethereum/common"
+
+	"vaijunto/internal/carteira"
 	"vaijunto/internal/cliente"
 	"vaijunto/internal/protocolo"
 )
 
 func main() {
+	empresa := flag.String("empresa", "", "empresa a que este cliente se conecta; obrigatória com ledger ligado, para nomear a carteira e assinar as mensagens (seção 5.5 do PROJETO_P3.md)")
+	caminhoCarteira := flag.String("carteira", "", "caminho do keystore da carteira; vazio usa ~/.vaijunto/carteiras/<empresa>-<usuario>.json")
+	flag.Parse()
+
 	term := cliente.TerminalPadrao()
 	endereco := cliente.EnderecoDoServidor()
 
@@ -40,7 +54,16 @@ func main() {
 	}
 	term.Imprimir("\nConectado a %s como %s.\n", endereco, login.Nome)
 
-	if err := menu(term, conexao); err != nil {
+	var carteiraUsuario cliente.Carteira
+	if login.Ledger != nil {
+		carteiraUsuario, err = cliente.PrepararCarteira(term, conexao, login, *empresa, *caminhoCarteira)
+		if err != nil {
+			encerrar(term, err)
+			return
+		}
+	}
+
+	if err := menu(term, conexao, login, *empresa, carteiraUsuario); err != nil {
 		encerrar(term, err)
 		return
 	}
@@ -72,37 +95,49 @@ func encerrar(term *cliente.Terminal, err error) {
 	os.Exit(1)
 }
 
+// item é uma entrada do menu principal: rótulo e o que fazer quando
+// escolhida. Uma lista montada em menu(), em vez de um switch sobre índices
+// fixos, porque o número de opções varia com o modo (ledger ligado ou não).
+type item struct {
+	rotulo string
+	fn     func() error
+}
+
 // menu é o laço principal. Devolve nil quando o usuário escolhe sair, e o
 // erro que encerra a sessão nos demais casos.
-func menu(term *cliente.Terminal, conexao *cliente.Conexao) error {
-	opcoes := []string{
-		"Buscar itinerários",
-		"Minhas reservas",
-		"Cancelar reserva",
-		"Sair",
+func menu(term *cliente.Terminal, conexao *cliente.Conexao, login protocolo.LoginResposta, empresa string, w cliente.Carteira) error {
+	itens := []item{
+		{"Buscar itinerários", func() error { return buscarEReservar(term, conexao, login, empresa, w) }},
+		{"Minhas reservas", func() error { return listarReservas(term, conexao) }},
+		{"Cancelar reserva", func() error { return cancelarReserva(term, conexao, login, w) }},
+	}
+	// As operações da seção 11.2 do PROJETO_P3.md só aparecem com ledger
+	// ligado (D54): sem ele, o servidor responderia OPERACAO_INDISPONIVEL a
+	// todas.
+	if login.Ledger != nil {
+		itens = append(itens,
+			item{"Ver saldo", func() error { return verSaldo(term, conexao) }},
+			item{"Comprar créditos", func() error { return comprarCreditos(term, conexao) }},
+			item{"Avaliar viagem concluída", func() error { return avaliarViagem(term, conexao, login, w) }},
+			item{"Consultar reputação de um motorista", func() error { return consultarReputacao(term, conexao) }},
+		)
+	}
+	itens = append(itens, item{"Sair", nil})
+
+	rotulos := make([]string, len(itens))
+	for i, it := range itens {
+		rotulos[i] = it.rotulo
 	}
 
 	for {
-		escolha, err := term.LerOpcao("O que você quer fazer?", opcoes)
+		escolha, err := term.LerOpcao("O que você quer fazer?", rotulos)
 		if err != nil {
 			return err
 		}
-
-		var erroOperacao error
-		switch escolha {
-		case 0:
-			erroOperacao = buscarEReservar(term, conexao)
-		case 1:
-			erroOperacao = listarReservas(term, conexao)
-		case 2:
-			erroOperacao = cancelarReserva(term, conexao)
-		case 3:
+		if itens[escolha].fn == nil {
 			return nil
 		}
-
-		// Recusa do servidor é exibida com a mensagem do protocolo e o laço
-		// continua; erro que quebrou o canal sobe e encerra a sessão.
-		if err := cliente.TratarErro(term, erroOperacao); err != nil {
+		if err := cliente.TratarErro(term, itens[escolha].fn()); err != nil {
 			return err
 		}
 	}
@@ -116,7 +151,7 @@ func menu(term *cliente.Terminal, conexao *cliente.Conexao) error {
 // estado de "reserva em andamento" — se outro passageiro levar o último
 // assento nesse intervalo, a confirmação volta como SEM_ASSENTO e a mensagem
 // do protocolo explica qual trecho esgotou.
-func buscarEReservar(term *cliente.Terminal, conexao *cliente.Conexao) error {
+func buscarEReservar(term *cliente.Terminal, conexao *cliente.Conexao, login protocolo.LoginResposta, empresa string, w cliente.Carteira) error {
 	origem, destino, err := cliente.EscolherOrigemEDestino(term)
 	if err != nil {
 		return err
@@ -175,13 +210,44 @@ func buscarEReservar(term *cliente.Terminal, conexao *cliente.Conexao) error {
 		itens[i] = protocolo.ItemReserva{CaronaID: trecho.CaronaID, De: trecho.De, Ate: trecho.Ate}
 	}
 
-	confirmada, err := conexao.Reservar(itens)
+	var confirmada protocolo.ReservarResposta
+	if login.Ledger != nil {
+		confirmada, err = reservarComPagamento(conexao, login, empresa, w, itens, escolhido.PrecoTotalCentavos)
+	} else {
+		confirmada, err = conexao.Reservar(itens)
+	}
 	if err != nil {
 		return err
 	}
 	term.Imprimir("\nReserva %s confirmada. Total: %s\n",
 		confirmada.ReservaID, cliente.FormatarCentavos(confirmada.PrecoTotalCentavos))
 	return nil
+}
+
+// reservarComPagamento monta e assina a mensagem BLOQUEAR (seção 5.5 do
+// PROJETO_P3.md) com um pedido_id novo, e envia RESERVAR com ela (D50).
+func reservarComPagamento(conexao *cliente.Conexao, login protocolo.LoginResposta, empresa string, w cliente.Carteira, itens []protocolo.ItemReserva, valorCentavos int) (protocolo.ReservarResposta, error) {
+	pedidoIDBrutos, pedidoIDTexto, err := carteira.GerarPedidoID()
+	if err != nil {
+		return protocolo.ReservarResposta{}, err
+	}
+
+	chainID := big.NewInt(login.Ledger.ChainID)
+	contrato := common.HexToAddress(login.Ledger.Contrato)
+	digest, err := carteira.DigestBloquear(chainID, contrato, pedidoIDBrutos, big.NewInt(int64(valorCentavos)), empresa)
+	if err != nil {
+		return protocolo.ReservarResposta{}, err
+	}
+	assinatura, err := w.Assinar(digest)
+	if err != nil {
+		return protocolo.ReservarResposta{}, err
+	}
+
+	return conexao.ReservarComPagamento(itens, protocolo.PedidoLedger{
+		PedidoID:      pedidoIDTexto,
+		ValorCentavos: valorCentavos,
+		Assinatura:    assinatura,
+	})
 }
 
 // listarReservas mostra as reservas do passageiro (seção 5.10).
@@ -211,7 +277,7 @@ func listarReservas(term *cliente.Terminal, conexao *cliente.Conexao) error {
 //
 // A listagem pede só as ativas: oferecer uma reserva já cancelada levaria a
 // uma ida à rede que só poderia voltar como RESERVA_JA_CANCELADA.
-func cancelarReserva(term *cliente.Terminal, conexao *cliente.Conexao) error {
+func cancelarReserva(term *cliente.Terminal, conexao *cliente.Conexao, login protocolo.LoginResposta, w cliente.Carteira) error {
 	resposta, err := conexao.ListarMinhasReservas(false)
 	if err != nil {
 		return err
@@ -245,11 +311,129 @@ func cancelarReserva(term *cliente.Terminal, conexao *cliente.Conexao) error {
 
 	// O reserva_id vem da listagem que o servidor acabou de mandar, e não do
 	// teclado (D15).
-	cancelada, err := conexao.CancelarReserva(alvo.ReservaID)
+	var cancelada protocolo.CancelarReservaResposta
+	if login.Ledger != nil {
+		chainID := big.NewInt(login.Ledger.ChainID)
+		contrato := common.HexToAddress(login.Ledger.Contrato)
+		digest, errDigest := carteira.DigestCancelar(chainID, contrato, alvo.ReservaID)
+		if errDigest != nil {
+			return errDigest
+		}
+		assinatura, errAssin := w.Assinar(digest)
+		if errAssin != nil {
+			return errAssin
+		}
+		cancelada, err = conexao.CancelarReservaComAssinatura(alvo.ReservaID, assinatura)
+	} else {
+		cancelada, err = conexao.CancelarReserva(alvo.ReservaID)
+	}
 	if err != nil {
 		return err
 	}
 	term.Imprimir("\nReserva %s cancelada. Os assentos voltaram para os trechos.\n", cancelada.ReservaID)
+	return nil
+}
+
+// verSaldo mostra o saldo do passageiro no ledger (seção 11.2 do
+// PROJETO_P3.md).
+func verSaldo(term *cliente.Terminal, conexao *cliente.Conexao) error {
+	resposta, err := conexao.ConsultarSaldo()
+	if err != nil {
+		return err
+	}
+	term.Imprimir("\nSaldo: %s\n", cliente.FormatarCentavos(resposta.SaldoCentavos))
+	return nil
+}
+
+// comprarCreditos simula o pagamento externo e emite créditos (seção 11.2).
+func comprarCreditos(term *cliente.Terminal, conexao *cliente.Conexao) error {
+	valor, err := term.LerCentavos("\nValor a comprar (R$): ")
+	if err != nil {
+		return err
+	}
+	resposta, err := conexao.ComprarCreditos(valor)
+	if err != nil {
+		return err
+	}
+	term.Imprimir("\nCréditos emitidos. Saldo atual: %s\n", cliente.FormatarCentavos(resposta.SaldoCentavos))
+	return nil
+}
+
+// avaliarViagem avalia o motorista de um trecho de uma reserva concluída
+// (D53): o passageiro escolhe a reserva e, dentro dela, o trecho.
+func avaliarViagem(term *cliente.Terminal, conexao *cliente.Conexao, login protocolo.LoginResposta, w cliente.Carteira) error {
+	resposta, err := conexao.ListarMinhasReservas(true)
+	if err != nil {
+		return err
+	}
+	if len(resposta.Reservas) == 0 {
+		term.Imprimir("\nVocê não tem reservas.\n")
+		return nil
+	}
+
+	term.Imprimir("\n%s:\n\n", cliente.Plural(len(resposta.Reservas), "reserva", "reservas"))
+	exibirReservas(term, resposta.Reservas)
+	term.Imprimir("\n")
+
+	escolha, err := term.LerEscolhaOuVoltar("Avaliar qual reserva? (0 para voltar): ", len(resposta.Reservas))
+	if err != nil {
+		return err
+	}
+	if escolha == cliente.VoltarAoMenu {
+		return nil
+	}
+	reserva := resposta.Reservas[escolha]
+
+	rotulos := make([]string, len(reserva.Trechos))
+	for i, t := range reserva.Trechos {
+		rotulos[i] = fmt.Sprintf("%s → %s (%s)", t.Origem, t.Destino, cliente.FormatarMotoristaEEmpresa(t.Motorista, t.Empresa))
+	}
+	escolhaTrecho, err := term.LerOpcao("Avaliar qual motorista?", rotulos)
+	if err != nil {
+		return err
+	}
+	trecho := reserva.Trechos[escolhaTrecho]
+
+	nota, err := term.LerInteiro("Nota (1 a 5): ", 1, 5)
+	if err != nil {
+		return err
+	}
+
+	if trecho.Endereco == "" {
+		return fmt.Errorf("vaijunto: o motorista deste trecho não tem carteira registrada, então a viagem não teve pagamento a avaliar")
+	}
+	motoristaEndereco := common.HexToAddress(trecho.Endereco)
+
+	chainID := big.NewInt(login.Ledger.ChainID)
+	contrato := common.HexToAddress(login.Ledger.Contrato)
+	digest, err := carteira.DigestAvaliar(chainID, contrato, reserva.ReservaID, motoristaEndereco, uint8(nota))
+	if err != nil {
+		return err
+	}
+	assinatura, err := w.Assinar(digest)
+	if err != nil {
+		return err
+	}
+
+	if err := conexao.Avaliar(reserva.ReservaID, trecho.CaronaID, nota, assinatura); err != nil {
+		return err
+	}
+	term.Imprimir("\nAvaliação registrada.\n")
+	return nil
+}
+
+// consultarReputacao pede um endereço e mostra os contadores públicos (D53).
+func consultarReputacao(term *cliente.Terminal, conexao *cliente.Conexao) error {
+	endereco, err := term.LerTexto("Endereço do motorista (0x...): ")
+	if err != nil {
+		return err
+	}
+	resposta, err := conexao.ConsultarReputacao(endereco)
+	if err != nil {
+		return err
+	}
+	term.Imprimir("\nAvaliações: %d (média %.1f)\nAusências: %d\nCancelamentos tardios: %d\nDenúncias: %d\n",
+		resposta.Avaliacoes, resposta.MediaNotas, resposta.Ausencias, resposta.CancelamentosTardios, resposta.Denuncias)
 	return nil
 }
 
@@ -297,10 +481,7 @@ func acrescentarReserva(tabela *cliente.Tabela, numero int, reserva protocolo.Re
 	// Uma reserva sempre tem ao menos um trecho; a contagem de baldeações é
 	// protegida contra uma lista vazia para que "-1 baldeações" nunca chegue
 	// à tela.
-	baldeacoes := len(reserva.Trechos) - 1
-	if baldeacoes < 0 {
-		baldeacoes = 0
-	}
+	baldeacoes := max(len(reserva.Trechos)-1, 0)
 
 	tabela.LinhaSolta("[%d] %s — %s", numero, reserva.ReservaID, situacao)
 	tabela.LinhaSolta("    %s → %s  •  %s  •  %s",
@@ -308,6 +489,11 @@ func acrescentarReserva(tabela *cliente.Tabela, numero int, reserva protocolo.Re
 		cliente.FormatarHoraRelativa(reserva.Chegada, reserva.Partida),
 		cliente.FormatarCentavos(reserva.PrecoTotalCentavos),
 		cliente.DescreverBaldeacoes(baldeacoes))
+	// Pagamento é a situação do pedido no ledger (seção 11.1 do
+	// PROJETO_P3.md); vazio no modo P2, e por isso a linha não aparece.
+	if reserva.Pagamento != "" {
+		tabela.LinhaSolta("    Pagamento: %s", reserva.Pagamento)
+	}
 
 	for _, trecho := range reserva.Trechos {
 		acrescentarPerna(tabela, trecho.Origem, trecho.Destino,

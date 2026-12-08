@@ -8,11 +8,16 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
+	"math/big"
 	"os"
 
 	_ "time/tzdata" // fusos embutidos no binário: a imagem Alpine do cliente não traz tzdata, e sem eles dominio.FusoDasCidades cairia no deslocamento fixo.
 
+	"github.com/ethereum/go-ethereum/common"
+
+	"vaijunto/internal/carteira"
 	"vaijunto/internal/cliente"
 	"vaijunto/internal/dominio"
 	"vaijunto/internal/protocolo"
@@ -24,6 +29,10 @@ import (
 const assentosMaximos = 99
 
 func main() {
+	empresa := flag.String("empresa", "", "empresa a que este cliente se conecta; obrigatória com ledger ligado, para nomear a carteira e assinar as mensagens (seção 5.5 do PROJETO_P3.md)")
+	caminhoCarteira := flag.String("carteira", "", "caminho do keystore da carteira; vazio usa ~/.vaijunto/carteiras/<empresa>-<usuario>.json")
+	flag.Parse()
+
 	term := cliente.TerminalPadrao()
 	endereco := cliente.EnderecoDoServidor()
 
@@ -44,7 +53,16 @@ func main() {
 	}
 	term.Imprimir("\nConectado a %s como %s.\n", endereco, login.Nome)
 
-	if err := menu(term, conexao); err != nil {
+	var carteiraUsuario cliente.Carteira
+	if login.Ledger != nil {
+		carteiraUsuario, err = cliente.PrepararCarteira(term, conexao, login, *empresa, *caminhoCarteira)
+		if err != nil {
+			encerrar(term, err)
+			return
+		}
+	}
+
+	if err := menu(term, conexao, login, carteiraUsuario); err != nil {
 		encerrar(term, err)
 		return
 	}
@@ -67,37 +85,47 @@ func encerrar(term *cliente.Terminal, err error) {
 	os.Exit(1)
 }
 
+// item é uma entrada do menu principal: rótulo e o que fazer quando
+// escolhida. Uma lista montada em menu(), como no cliente passageiro, porque
+// o número de opções varia com o modo (ledger ligado ou não).
+type item struct {
+	rotulo string
+	fn     func() error
+}
+
 // menu é o laço principal. Devolve nil quando o usuário escolhe sair.
-func menu(term *cliente.Terminal, conexao *cliente.Conexao) error {
-	opcoes := []string{
-		"Publicar carona",
-		"Minhas caronas",
-		"Detalhar carona (passageiros por trecho)",
-		"Cancelar carona",
-		"Sair",
+func menu(term *cliente.Terminal, conexao *cliente.Conexao, login protocolo.LoginResposta, w cliente.Carteira) error {
+	itens := []item{
+		{"Publicar carona", func() error { return publicarCarona(term, conexao) }},
+		{"Minhas caronas", func() error { return listarCaronas(term, conexao) }},
+		{"Detalhar carona (passageiros por trecho)", func() error { return detalharCarona(term, conexao, login, w) }},
+		{"Cancelar carona", func() error { return cancelarCarona(term, conexao, login, w) }},
+	}
+	// As operações da seção 11.2 do PROJETO_P3.md só aparecem com ledger
+	// ligado (D54): sem ele, o servidor responderia OPERACAO_INDISPONIVEL a
+	// todas.
+	if login.Ledger != nil {
+		itens = append(itens,
+			item{"Ver saldo", func() error { return verSaldo(term, conexao) }},
+			item{"Ver minha reputação", func() error { return verReputacao(term, conexao, w) }},
+		)
+	}
+	itens = append(itens, item{"Sair", nil})
+
+	rotulos := make([]string, len(itens))
+	for i, it := range itens {
+		rotulos[i] = it.rotulo
 	}
 
 	for {
-		escolha, err := term.LerOpcao("O que você quer fazer?", opcoes)
+		escolha, err := term.LerOpcao("O que você quer fazer?", rotulos)
 		if err != nil {
 			return err
 		}
-
-		var erroOperacao error
-		switch escolha {
-		case 0:
-			erroOperacao = publicarCarona(term, conexao)
-		case 1:
-			erroOperacao = listarCaronas(term, conexao)
-		case 2:
-			erroOperacao = detalharCarona(term, conexao)
-		case 3:
-			erroOperacao = cancelarCarona(term, conexao)
-		case 4:
+		if itens[escolha].fn == nil {
 			return nil
 		}
-
-		if err := cliente.TratarErro(term, erroOperacao); err != nil {
+		if err := cliente.TratarErro(term, itens[escolha].fn()); err != nil {
 			return err
 		}
 	}
@@ -186,7 +214,7 @@ func listarCaronas(term *cliente.Terminal, conexao *cliente.Conexao) error {
 // carona_id enviado é o que veio na resposta, e não algo digitado (D15).
 // A listagem inclui as canceladas porque é justamente nelas que o motorista
 // quer conferir quem foi atingido pelo cancelamento em cascata.
-func detalharCarona(term *cliente.Terminal, conexao *cliente.Conexao) error {
+func detalharCarona(term *cliente.Terminal, conexao *cliente.Conexao, login protocolo.LoginResposta, w cliente.Carteira) error {
 	alvo, err := escolherCarona(term, conexao, true, "Detalhar qual? (0 para voltar): ")
 	if err != nil || alvo == nil {
 		return err
@@ -199,6 +227,10 @@ func detalharCarona(term *cliente.Terminal, conexao *cliente.Conexao) error {
 
 	term.Imprimir("\nCarona %s — %s\n\n", detalhe.CaronaID, cliente.DescreverRota(alvo.Rota))
 	var tabela cliente.Tabela
+	// passageiros junta os confirmados de todos os trechos, para a opção de
+	// registrar ausência logo abaixo poder oferecer um só, sem repetir quem
+	// embarcou em mais de um trecho desta carona.
+	var passageiros []protocolo.PassageiroTrecho
 	for i, trecho := range detalhe.Trechos {
 		if i > 0 {
 			tabela.LinhaSolta("")
@@ -211,9 +243,50 @@ func detalharCarona(term *cliente.Terminal, conexao *cliente.Conexao) error {
 		for _, passageiro := range trecho.Passageiros {
 			tabela.LinhaSolta("    %s (%s) — reserva %s",
 				passageiro.Nome, cliente.FormatarUsuarioPassageiro(passageiro.Usuario), passageiro.ReservaID)
+			passageiros = append(passageiros, passageiro)
 		}
 	}
 	tabela.Escrever(term)
+
+	if login.Ledger == nil || len(passageiros) == 0 {
+		return nil
+	}
+	registrar, err := term.LerSimNao("\nRegistrar a ausência de algum passageiro desta carona?", false)
+	if err != nil || !registrar {
+		return err
+	}
+	return registrarAusencia(term, conexao, login, w, passageiros)
+}
+
+// registrarAusencia é a seção 11.2 do PROJETO_P3.md (D53): o motorista
+// escolhe, entre os passageiros confirmados que acabou de ver, quem não
+// embarcou, e assina AUSENCIA para a reserva dele.
+func registrarAusencia(term *cliente.Terminal, conexao *cliente.Conexao, login protocolo.LoginResposta, w cliente.Carteira, passageiros []protocolo.PassageiroTrecho) error {
+	rotulos := make([]string, len(passageiros))
+	for i, p := range passageiros {
+		rotulos[i] = fmt.Sprintf("%s — reserva %s", p.Nome, p.ReservaID)
+	}
+	escolha, err := term.LerOpcao("Qual passageiro não embarcou?", rotulos)
+	if err != nil {
+		return err
+	}
+	reservaID := passageiros[escolha].ReservaID
+
+	chainID := big.NewInt(login.Ledger.ChainID)
+	contrato := common.HexToAddress(login.Ledger.Contrato)
+	digest, err := carteira.DigestAusencia(chainID, contrato, reservaID, w.Endereco)
+	if err != nil {
+		return err
+	}
+	assinatura, err := w.Assinar(digest)
+	if err != nil {
+		return err
+	}
+
+	if err := conexao.RegistrarAusencia(reservaID, assinatura); err != nil {
+		return err
+	}
+	term.Imprimir("\nAusência registrada.\n")
 	return nil
 }
 
@@ -221,15 +294,16 @@ func detalharCarona(term *cliente.Terminal, conexao *cliente.Conexao) error {
 //
 // A listagem traz só as não canceladas: uma carona já cancelada só poderia
 // voltar como CARONA_CANCELADA.
-func cancelarCarona(term *cliente.Terminal, conexao *cliente.Conexao) error {
+func cancelarCarona(term *cliente.Terminal, conexao *cliente.Conexao, login protocolo.LoginResposta, w cliente.Carteira) error {
 	alvo, err := escolherCarona(term, conexao, false, "Cancelar qual? (0 para voltar): ")
 	if err != nil || alvo == nil {
 		return err
 	}
 
 	// O aviso é literal: o cancelamento derruba em cascata toda reserva que
-	// use qualquer trecho desta carona, e ignora o prazo de uma hora do
-	// passageiro (D13). É a operação menos reversível do sistema.
+	// use qualquer trecho desta carona (D13 não se aplica mais: com ledger,
+	// quem decide o prazo é o contrato — D52). É a operação menos reversível
+	// do sistema.
 	confirmado, err := term.LerSimNao(
 		fmt.Sprintf("Cancelar a carona de %s? As reservas dos passageiros também serão canceladas",
 			cliente.FormatarInstante(alvo.Horarios[0])), false)
@@ -240,7 +314,22 @@ func cancelarCarona(term *cliente.Terminal, conexao *cliente.Conexao) error {
 		return nil
 	}
 
-	cancelada, err := conexao.CancelarCarona(alvo.CaronaID)
+	var cancelada protocolo.CancelarCaronaResposta
+	if login.Ledger != nil {
+		chainID := big.NewInt(login.Ledger.ChainID)
+		contrato := common.HexToAddress(login.Ledger.Contrato)
+		digest, errDigest := carteira.DigestCancelarCarona(chainID, contrato, alvo.CaronaID)
+		if errDigest != nil {
+			return errDigest
+		}
+		assinatura, errAssin := w.Assinar(digest)
+		if errAssin != nil {
+			return errAssin
+		}
+		cancelada, err = conexao.CancelarCaronaComAssinatura(alvo.CaronaID, assinatura)
+	} else {
+		cancelada, err = conexao.CancelarCarona(alvo.CaronaID)
+	}
 	if err != nil {
 		return err
 	}
@@ -248,6 +337,29 @@ func cancelarCarona(term *cliente.Terminal, conexao *cliente.Conexao) error {
 		cliente.Plural(cancelada.ReservasCanceladas,
 			"reserva de passageiro cancelada em cascata",
 			"reservas de passageiros canceladas em cascata"))
+	return nil
+}
+
+// verSaldo mostra o saldo do motorista no ledger (seção 11.2 do
+// PROJETO_P3.md).
+func verSaldo(term *cliente.Terminal, conexao *cliente.Conexao) error {
+	resposta, err := conexao.ConsultarSaldo()
+	if err != nil {
+		return err
+	}
+	term.Imprimir("\nSaldo: %s\n", cliente.FormatarCentavos(resposta.SaldoCentavos))
+	return nil
+}
+
+// verReputacao mostra os contadores públicos de reputação do próprio
+// motorista (D53).
+func verReputacao(term *cliente.Terminal, conexao *cliente.Conexao, w cliente.Carteira) error {
+	resposta, err := conexao.ConsultarReputacao(w.Endereco.Hex())
+	if err != nil {
+		return err
+	}
+	term.Imprimir("\nAvaliações: %d (média %.1f)\nAusências: %d\nCancelamentos tardios: %d\nDenúncias: %d\n",
+		resposta.Avaliacoes, resposta.MediaNotas, resposta.Ausencias, resposta.CancelamentosTardios, resposta.Denuncias)
 	return nil
 }
 
