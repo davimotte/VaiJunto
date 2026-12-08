@@ -108,6 +108,12 @@ services:
   # Os clientes ficam no perfil "clientes" para que `docker compose up` suba so
   # as empresas. Uso (escolha a empresa pelo servico de destino):
   #   docker compose run --rm -e VAIJUNTO_SERVIDOR=rotacapixaba:9000 passageiro
+  # O volume em /root/.vaijunto (os clientes correm como root, sem --user) e
+  # a carteira da secao 8.1 do PROJETO_P3.md: sem ele, cada
+  # `docker compose run --rm passageiro` nasceria sem a chave de novo, e o
+  # endereco mudaria toda hora. Uma pasta por empresa, porque joao (vaijunto)
+  # e rafael (rotacapixaba) sao o mesmo CPF de demonstracao com carteiras
+  # diferentes neste host.
   passageiro:
     profiles: ["clientes"]
     build:
@@ -116,6 +122,8 @@ services:
     entrypoint: ["/bin/passageiro"]
     environment:
       VAIJUNTO_SERVIDOR: vaijunto:9000
+    volumes:
+      - ./carteiras:/root/.vaijunto
     stdin_open: true
     tty: true
 
@@ -127,6 +135,8 @@ services:
     entrypoint: ["/bin/motorista"]
     environment:
       VAIJUNTO_SERVIDOR: vaijunto:9000
+    volumes:
+      - ./carteiras:/root/.vaijunto
     stdin_open: true
     tty: true
 
