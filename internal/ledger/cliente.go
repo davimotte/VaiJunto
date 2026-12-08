@@ -27,6 +27,9 @@ type no interface {
 	bind.ContractBackend
 	TransactionReceipt(ctx context.Context, txHash common.Hash) (*types.Receipt, error)
 	ChainID(ctx context.Context) (*big.Int, error)
+	// HeaderByNumber dá o bloco (altura, hash, hash do pai, tempo) para a
+	// auditoria (seção 10 do PROJETO_P3.md): número nil é o último bloco.
+	HeaderByNumber(ctx context.Context, numero *big.Int) (*types.Header, error)
 }
 
 // discador abre uma conexão com o nó em url. A função devolvida fecha a

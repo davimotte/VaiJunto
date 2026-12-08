@@ -136,6 +136,75 @@ func (l *Ledger) Pedido(ctx context.Context, pedidoID [32]byte) (Pedido, error) 
 	return pedido, err
 }
 
+// PernasDe lê as pernas vinculadas a pedidoID (seção 10, comando "itinerario").
+func (l *Ledger) PernasDe(ctx context.Context, pedidoID [32]byte) ([]Perna, error) {
+	var pernas []Perna
+	err := l.ler(ctx, func(c *contrato.Consorcio) error {
+		v, err := c.PernasDe(&bind.CallOpts{Context: ctx}, pedidoID)
+		if err != nil {
+			return err
+		}
+		pernas = make([]Perna, len(v))
+		for i, p := range v {
+			pernas[i] = Perna{
+				CaronaID:      p.CaronaID,
+				Empresa:       p.Empresa,
+				Motorista:     p.Motorista,
+				ValorCentavos: int(p.Valor.Int64()),
+				Partida:       time.Unix(int64(p.Partida), 0).UTC(),
+				Chegada:       time.Unix(int64(p.Chegada), 0).UTC(),
+			}
+		}
+		return nil
+	})
+	return pernas, err
+}
+
+// PedidoIDDaViagem lê o pedidoID vinculado a txID (zero se nunca houve
+// vincular com esse txID).
+func (l *Ledger) PedidoIDDaViagem(ctx context.Context, txID string) ([32]byte, error) {
+	var pedidoID [32]byte
+	err := l.ler(ctx, func(c *contrato.Consorcio) error {
+		v, err := c.PedidoDaViagem(&bind.CallOpts{Context: ctx}, TxIDHash(txID))
+		if err != nil {
+			return err
+		}
+		pedidoID = v
+		return nil
+	})
+	return pedidoID, err
+}
+
+// TempoDoBloco lê o tempo (timestamp) do bloco de altura bloco, pela mesma
+// política de failover das demais leituras. Só os campos do cabeçalho são
+// lidos (nunca Header.Hash(): regra 12 do CLAUDE.md e o comentário de
+// cadeia.go — o hash recomputado localmente não bate com o hash real de um
+// bloco QBFT do Besu).
+func (l *Ledger) TempoDoBloco(ctx context.Context, bloco uint64) (time.Time, error) {
+	var tempo time.Time
+	var ultimoErr error = ErrLedgerIndisponivel
+	for _, u := range l.urls {
+		err := func() error {
+			cli, fechar, err := l.discar(ctx, u)
+			if err != nil {
+				return err
+			}
+			defer fechar()
+			cabecalho, err := cli.HeaderByNumber(ctx, new(big.Int).SetUint64(bloco))
+			if err != nil {
+				return err
+			}
+			tempo = time.Unix(int64(cabecalho.Time), 0).UTC()
+			return nil
+		}()
+		if err == nil {
+			return tempo, nil
+		}
+		ultimoErr = err
+	}
+	return tempo, fmt.Errorf("%w: %v", ErrLedgerIndisponivel, ultimoErr)
+}
+
 // Reputacao lê os contadores de reputação de usuario (D53).
 func (l *Ledger) Reputacao(ctx context.Context, usuario common.Address) (Reputacao, error) {
 	var reputacao Reputacao
