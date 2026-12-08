@@ -30,6 +30,7 @@ diz o que muda nas decisões do P2.
 15. [Limites e trabalho futuro](#15-limites-e-trabalho-futuro)
 16. [Resultado da fase P3-0](#16-resultado-da-fase-p3-0)
 17. [Resultado da fase P3-2](#17-resultado-da-fase-p3-2)
+18. [Resultado da fase P3-5](#18-resultado-da-fase-p3-5)
 
 ---
 
@@ -1042,7 +1043,7 @@ Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão nova do Claude C
 | P3-2 | Ledger em Go | `carteira`, `ledger`, bindings, `vjimplantar`; TL-1 passa | 08/12 noite | ✅ |
 | P3-3 | Pagamento e cancelamentos | Seções 6 e 7 no servidor; TL-2 a TL-10 e TL-12 passam | 09/12 manhã | ✅ |
 | P3-4 | Clientes e protocolo v3 | Seção 11; carteira e reputação nos CLIs; TL-11 passa | 09/12 tarde | ✅ |
-| P3-5 | Auditor e testes de rede | Seção 10; TN-1 a TN-5 em scripts | 09/12 fim de tarde | ⬜ |
+| P3-5 | Auditor e testes de rede | Seção 10; TN-1 a TN-5 em scripts | 09/12 fim de tarde | ✅ |
 | P3-6 | Laboratório e documentação | Compose completo, `docker run` por máquina, README pelo barema, roteiro de demonstração | 09/12 noite | ⬜ |
 | — | Ensaio | Demonstração completa em 25 min | 10/12 manhã | ⬜ |
 
@@ -1207,3 +1208,58 @@ ou `testes` foi tocado nesta fase): `TestCaronas_CanceladaNaoSai` e
 de teste (`2026-10-01` a `2026-11-06`) que já ficaram no passado em relação à
 data de hoje. É uma bomba-relógio nos dados de teste do P2, não uma quebra
 de D54; fica para quem decidir corrigir as datas dos fixtures.
+
+---
+
+## 18. Resultado da fase P3-5
+
+`cmd/vjauditor` (os seis comandos da seção 10, com `--comparar`) e
+`cmd/vjdemopagamento` (o TN-5, usado por `scripts/demo-pagamento.sh`) estão
+prontos, com os novos tipos e leituras de que precisam em `internal/ledger`
+(`cadeia.go`, `eventos.go`, `invariantes.go`): nenhum deles importa nada além
+de `internal/ledger` e `internal/ledger/contrato` (D55).
+
+`scripts/teste-rede.sh` roda TN-1 a TN-5 em sequência contra a rede real do
+`docker-compose.ledger.yml` e imprime PASSOU em todos: altura continua com 3
+validadores (TN-1); para com 2 e uma operação de valor expira com
+`LEDGER_INDISPONIVEL` (TN-2); o validador religado alcança a altura dos
+demais (TN-3); a importação do histórico adulterado é rejeitada pelo próprio
+Besu, e o auditor mostra a tabela de alturas/hashes dos 4 nós logo depois
+(TN-4); o fluxo de pagamento completo passa e I-P3-1 e I-P3-3 continuam
+valendo depois dele (TN-5). `vjauditor itinerario` foi conferido com os 3
+servidores de empresa fora do ar — só os 4 nós Besu, que é tudo que o
+auditor conhece.
+
+### Duas armadilhas encontradas nesta fase
+
+- **O hash de um bloco QBFT do Besu não é recomputável em Go.**
+  `types.Header.Hash()` do go-ethereum faz o hash RLP padrão do cabeçalho,
+  mas a `extraData` de um bloco QBFT leva os selos dos validadores num
+  formato que o go-ethereum genérico não entende; o hash recomputado
+  localmente **não bate** com o hash real do bloco (confirmado comparando os
+  dois contra a mesma altura). O comando `cadeia` por isso nunca chama
+  `Header.Hash()`: lê o campo `"hash"` cru do `eth_getBlockByNumber`, pelo
+  `*rpc.Client` por baixo do `ethclient.Client` — o mesmo valor que
+  `scripts/rede-altura.sh` já lia por `curl`. `HeaderByNumber` continua
+  usado, mas só para campos que vêm prontos do nó (o tempo do bloco, nunca o
+  hash).
+- **`ViagemCancelada` não carrega endereço nem valor.** Para o extrato de
+  saldo (`saldo <endereco>`) incluir a devolução de uma viagem cancelada, o
+  auditor cruza o evento (só tem `txIDHash`) com `pedidoDaViagem` e `pedidos`
+  — os dois ainda leituras do ledger, nunca uma suposição fora dele (D55).
+- **A auto-recuperação da seção 9.3 (D56) acontece rápido.** Depois de
+  religado, o nó adulterado ressincroniza a história verdadeira por conta
+  própria em poucos segundos a minutos (depende de quanto ele ficou atrás).
+  `TN-4-auditor` por isso não exige que o `cadeia` ainda mostre o nó
+  divergente no momento exato da consulta — o critério que importa, e que o
+  script exige, é a rejeição da importação adulterada
+  (`Error importing block N` no log do Besu); a tabela do `cadeia` logo
+  depois é só a evidência visual para o telão, podendo já mostrar o nó
+  ressincronizado.
+
+### Pendência fora do escopo desta fase
+
+As mesmas duas falhas pré-existentes da seção 17 (`TestCaronas_CanceladaNaoSai`,
+`TestTF8_EmpresaCaiAposRegistrarAviso`) continuam, pelo mesmo motivo (datas
+fixas nos fixtures do P2 que já ficaram no passado). Nenhum arquivo delas foi
+tocado nesta fase.
