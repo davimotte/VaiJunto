@@ -29,6 +29,7 @@ diz o que muda nas decisões do P2.
 14. [Fases e estado](#14-fases-e-estado)
 15. [Limites e trabalho futuro](#15-limites-e-trabalho-futuro)
 16. [Resultado da fase P3-0](#16-resultado-da-fase-p3-0)
+17. [Resultado da fase P3-2](#17-resultado-da-fase-p3-2)
 
 ---
 
@@ -1038,7 +1039,7 @@ Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão nova do Claude C
 |---|---|---|---|---|
 | P3-0 | Rede Besu | 4 nós num compose; TN-1, TN-2, TN-3 à mão; adulteração decidida e roteirizada (D56, seção 9.3); tolerância de relógio anotada | 08/12 manhã | ✅ |
 | P3-1 | Contrato | Seção 5 em Solidity; TC-1 a TC-14 passam com `forge test` | 08/12 tarde | ⬜ |
-| P3-2 | Ledger em Go | `carteira`, `ledger`, bindings, `vjimplantar`; TL-1 passa | 08/12 noite | ⬜ |
+| P3-2 | Ledger em Go | `carteira`, `ledger`, bindings, `vjimplantar`; TL-1 passa | 08/12 noite | ✅ |
 | P3-3 | Pagamento e cancelamentos | Seções 6 e 7 no servidor; TL-2 a TL-10 e TL-12 passam | 09/12 manhã | ⬜ |
 | P3-4 | Clientes e protocolo v3 | Seção 11; carteira e reputação nos CLIs; TL-11 passa | 09/12 tarde | ⬜ |
 | P3-5 | Auditor e testes de rede | Seção 10; TN-1 a TN-5 em scripts | 09/12 fim de tarde | ⬜ |
@@ -1149,3 +1150,50 @@ opcional (seção 9.4).
 `docker-compose.ledger.yml` ainda é separado do `docker-compose.yml` do P2,
 como previsto (seção 13.4); a unificação e o roteiro de laboratório
 (seção 13.5) ficam para a fase P3-6.
+
+---
+
+## 17. Resultado da fase P3-2
+
+`internal/carteira` (keystore e as mensagens assinadas da seção 5.5),
+`internal/ledger` (cliente com failover, envio protegido só na obtenção do
+nonce, tradução das reversões por tabela e leituras) e `cmd/vjimplantar`
+estão prontos. TL-1 passa, junto com um teste de fumaça do fluxo completo
+(bloquear → vincular → avançar o tempo → concluir) e um teste de ponta a
+ponta da tabela de reversões, todos sobre `ethclient/simulated`.
+`cmd/vjimplantar` implantou de verdade na rede da fase P3-0
+(`docker-compose.ledger.yml`) de forma idempotente, e uma leitura e uma
+escrita pelo pacote `ledger` contra essa rede real funcionaram.
+
+Três ajustes de build, nenhum deles uma decisão revista (D45 só pede "uma
+versão compatível com o Go do Dockerfile", sem fixar qual):
+
+- **Go 1.23 → 1.25 e go-ethereum v1.17.11.** A última versão do
+  go-ethereum compatível com Go 1.23 é a linha v1.15.x; combinado ao plano
+  aprovado no início da fase, `go.mod` e os dois Dockerfiles subiram para
+  Go 1.25.
+- **Otimizador do Foundry ligado.** Sem otimizador, o bytecode do
+  `Consorcio` (D46: um só contrato, quatro módulos) passa de 34594 bytes,
+  acima do limite do EIP-170 (24576); com `optimizer = true` e
+  `optimizer_runs = 200`, cai para ~20,5–21 KB. Sem isso, o contrato não
+  implanta nem na cadeia simulada nem no Besu real. Os 14 testes `forge
+  test` (TC-1 a TC-14) continuam passando.
+- **`evm_version = "berlin"` no Foundry.** `rede/genesis.json` só ativa
+  forks até a Berlin (`"berlinBlock": 0`, sem `"londonBlock"` em diante). O
+  solc 0.8.39, sem essa flag, gera `PUSH0` (Shanghai), que o Besu desta rede
+  recusa (`Invalid opcode: 0x5f`) ao executar a implantação — só apareceu ao
+  implantar de verdade, não na cadeia simulada do go-ethereum, que aceita
+  qualquer opcode.
+
+`rede/contas/` ganhou as chaves do implantador, das 3 operadoras e do
+auditor (seção 13.1), geradas e versionadas nesta fase.
+
+### Pendência fora do escopo desta fase
+
+`go test -race ./...` mostrou duas falhas pré-existentes, sem relação com
+este trabalho (nenhum arquivo de `internal/federacao`, `internal/transacao`
+ou `testes` foi tocado nesta fase): `TestCaronas_CanceladaNaoSai` e
+`TestTF8_EmpresaCaiAposRegistrarAviso` dependem de datas fixas nos fixtures
+de teste (`2026-10-01` a `2026-11-06`) que já ficaram no passado em relação à
+data de hoje. É uma bomba-relógio nos dados de teste do P2, não uma quebra
+de D54; fica para quem decidir corrigir as datas dos fixtures.
