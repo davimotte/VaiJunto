@@ -7,6 +7,11 @@ import (
 	"vaijunto/internal/protocolo"
 )
 
+// exigeQualquer é o perfil de uma operação da seção 11.2 do PROJETO_P3.md
+// que vale para passageiro e motorista: distinto de exigeAutenticacao só pelo
+// nome, para que a tabela abaixo leia como a tabela do documento.
+const exigeQualquer = exigeAutenticacao
+
 // sessao é a camada 3 do PROJETO.md (seção 5.1) e a materialização de D08:
 // a identidade do cliente é uma variável local da goroutine que atende a
 // conexão, e não um token nem uma entrada em tabela de sessões.
@@ -54,6 +59,15 @@ var perfilExigido = map[string]string{
 	protocolo.TipoReservar:             protocolo.PerfilPassageiro,
 	protocolo.TipoListarMinhasReservas: protocolo.PerfilPassageiro,
 	protocolo.TipoCancelarReserva:      protocolo.PerfilPassageiro,
+
+	// Operações novas do protocolo v3 (seção 11.2 do PROJETO_P3.md).
+	protocolo.TipoRegistrarCarteira:  exigeQualquer,
+	protocolo.TipoConsultarSaldo:     exigeQualquer,
+	protocolo.TipoComprarCreditos:    protocolo.PerfilPassageiro,
+	protocolo.TipoAvaliar:            protocolo.PerfilPassageiro,
+	protocolo.TipoRegistrarAusencia:  protocolo.PerfilMotorista,
+	protocolo.TipoDenunciar:          exigeQualquer,
+	protocolo.TipoConsultarReputacao: exigeQualquer,
 }
 
 // autorizar aplica as regras de acesso da seção 4 do PROTOCOL.md antes de
@@ -99,7 +113,7 @@ func (s *sessao) autorizar(req protocolo.Requisicao) *protocolo.Resposta {
 // A verificação de "já autenticado" ficou em autorizar, junto com as demais
 // regras de acesso, e não aqui: assim existe um único lugar no código onde a
 // seção 4 do protocolo é aplicada.
-func tratarLogin(req protocolo.Requisicao, estado *dominio.Estado, s *sessao) protocolo.Resposta {
+func tratarLogin(req protocolo.Requisicao, n *nucleo, s *sessao) protocolo.Resposta {
 	var pedido protocolo.LoginRequisicao
 	if err := json.Unmarshal(req.Dados, &pedido); err != nil {
 		return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "Campos usuario e senha precisam ser strings.")
@@ -108,7 +122,7 @@ func tratarLogin(req protocolo.Requisicao, estado *dominio.Estado, s *sessao) pr
 		return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "Informe usuario e senha.")
 	}
 
-	usuario, err := estado.Autenticar(pedido.Usuario, pedido.Senha)
+	usuario, err := n.estado.Autenticar(pedido.Usuario, pedido.Senha)
 	if err != nil {
 		return respostaDeErroDeDominio(req.ID, err)
 	}
@@ -118,11 +132,23 @@ func tratarLogin(req protocolo.Requisicao, estado *dominio.Estado, s *sessao) pr
 	s.autenticado = true
 	s.usuario = usuario
 
-	return respostaOK(req.ID, protocolo.LoginResposta{
-		Usuario: usuario.Usuario,
-		Nome:    usuario.Nome,
-		Perfil:  usuario.Perfil,
-	})
+	resposta := protocolo.LoginResposta{
+		Usuario:  usuario.Usuario,
+		Nome:     usuario.Nome,
+		Perfil:   usuario.Perfil,
+		Endereco: usuario.Endereco,
+	}
+	// [P3] seção 11.1 do PROJETO_P3.md: chain_id e contrato só com ledger
+	// ligado (D54); é com eles que o cliente monta os mesmos digests do
+	// servidor (seção 5.5), sem precisar de configuração própria.
+	if n.ledger != nil {
+		resposta.Ledger = &protocolo.LedgerInfo{
+			ChainID:  n.ledger.ChainID().Int64(),
+			Contrato: n.ledger.Contrato().Hex(),
+		}
+	}
+
+	return respostaOK(req.ID, resposta)
 }
 
 // tratarLogout desautentica a conexão sem fechá-la (PROTOCOL.md, seção 5.3).

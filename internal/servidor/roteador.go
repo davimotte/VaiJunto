@@ -24,7 +24,7 @@ func rotear(req protocolo.Requisicao, n *nucleo, s *sessao) protocolo.Resposta {
 	case protocolo.TipoPing:
 		return tratarPing(req)
 	case protocolo.TipoLogin:
-		return tratarLogin(req, n.estado, s)
+		return tratarLogin(req, n, s)
 	case protocolo.TipoLogout:
 		return tratarLogout(req, s)
 	case protocolo.TipoPublicarCarona:
@@ -40,9 +40,23 @@ func rotear(req protocolo.Requisicao, n *nucleo, s *sessao) protocolo.Resposta {
 	case protocolo.TipoReservar:
 		return tratarReservar(req, n, s)
 	case protocolo.TipoListarMinhasReservas:
-		return tratarListarMinhasReservas(req, n.estado, s)
+		return tratarListarMinhasReservas(req, n, s)
 	case protocolo.TipoCancelarReserva:
 		return tratarCancelarReserva(req, n, s)
+	case protocolo.TipoRegistrarCarteira:
+		return tratarRegistrarCarteira(req, n, s)
+	case protocolo.TipoConsultarSaldo:
+		return tratarConsultarSaldo(req, n, s)
+	case protocolo.TipoComprarCreditos:
+		return tratarComprarCreditos(req, n, s)
+	case protocolo.TipoAvaliar:
+		return tratarAvaliar(req, n, s)
+	case protocolo.TipoRegistrarAusencia:
+		return tratarRegistrarAusencia(req, n, s)
+	case protocolo.TipoDenunciar:
+		return tratarDenunciar(req, n, s)
+	case protocolo.TipoConsultarReputacao:
+		return tratarConsultarReputacao(req, n, s)
 	default:
 		// Inalcançável: autorizar já recusou todo tipo fora da tabela de
 		// perfis. Fica como rede de segurança para o caso de a tabela ganhar

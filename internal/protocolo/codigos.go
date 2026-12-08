@@ -53,4 +53,24 @@ const (
 	CodigoAssinaturaInvalida    = "ASSINATURA_INVALIDA"
 	CodigoLedgerIndisponivel    = "LEDGER_INDISPONIVEL"
 	CodigoCarteiraNaoRegistrada = "CARTEIRA_NAO_REGISTRADA"
+
+	// Códigos da fase P3-4 (seção 11.3 do PROJETO_P3.md).
+	//
+	// CodigoIdentidadeJaRegistrada: o hash(CPF‖sal) já está ligado a OUTRO
+	// endereço — quem tenta fugir do próprio histórico com uma chave nova
+	// (D53, TC-11).
+	CodigoIdentidadeJaRegistrada = "IDENTIDADE_JA_REGISTRADA"
+	// CodigoRegistroRecusado: uma regra de reputação foi violada (viagem não
+	// concluída, avaliação repetida, nota fora de [1,5]...).
+	CodigoRegistroRecusado = "REGISTRO_RECUSADO"
+	// CodigoOperacaoIndisponivel: a operação exige ledger, e o servidor está
+	// em modo P2 (D54).
+	CodigoOperacaoIndisponivel = "OPERACAO_INDISPONIVEL"
+	// CodigoMigracaoNecessaria: o endereço já está registrado em OUTRA
+	// empresa (mesmo hash); o CLI precisa assinar MIGRAR com o nonce em
+	// MigracaoNecessariaDados e reenviar REGISTRAR_CARTEIRA com
+	// assinatura_migracao preenchida (seção 8.1 do PROJETO_P3.md; detalhe de
+	// implementação acrescentado nesta fase, não previsto explicitamente na
+	// tabela da seção 11.3 original).
+	CodigoMigracaoNecessaria = "MIGRACAO_NECESSARIA"
 )

@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"time"
 
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
@@ -39,6 +40,50 @@ func (l *Ledger) ler(ctx context.Context, f func(*contrato.Consorcio) error) err
 		ultimoErr = err
 	}
 	return fmt.Errorf("%w: %v", ErrLedgerIndisponivel, ultimoErr)
+}
+
+// ChainID devolve o chainID descoberto em Novo/NovoDeNo, sem ida à rede: é o
+// que o LOGIN devolve ao cliente (seção 11.1 do PROJETO_P3.md) para ele
+// montar os mesmos digests do servidor (seção 5.5).
+func (l *Ledger) ChainID() *big.Int { return l.chainID }
+
+// Contrato devolve o endereço do Consorcio, pelo mesmo motivo de ChainID.
+func (l *Ledger) Contrato() common.Address { return l.endereco }
+
+// UsuarioInfo é o que a borda TCP precisa de usuarios(address) para decidir
+// entre registrar e migrar (seção 8.1 do PROJETO_P3.md).
+type UsuarioInfo struct {
+	HashIdentidade [32]byte
+	Empresa        string
+	Registrado     bool
+}
+
+// Usuario lê o registro de identidade de endereco.
+func (l *Ledger) Usuario(ctx context.Context, endereco common.Address) (UsuarioInfo, error) {
+	var info UsuarioInfo
+	err := l.ler(ctx, func(c *contrato.Consorcio) error {
+		v, err := c.Usuarios(&bind.CallOpts{Context: ctx}, endereco)
+		if err != nil {
+			return err
+		}
+		info = UsuarioInfo{HashIdentidade: v.HashIdentidade, Empresa: v.Empresa, Registrado: v.Registrado}
+		return nil
+	})
+	return info, err
+}
+
+// Nonce lê o nonce atual da conta, usado para assinar MIGRAR (D48).
+func (l *Ledger) Nonce(ctx context.Context, endereco common.Address) (uint64, error) {
+	var nonce uint64
+	err := l.ler(ctx, func(c *contrato.Consorcio) error {
+		v, err := c.Nonces(&bind.CallOpts{Context: ctx}, endereco)
+		if err != nil {
+			return err
+		}
+		nonce = v.Uint64()
+		return nil
+	})
+	return nonce, err
 }
 
 // Saldo lê o saldo, em centavos, de endereco.

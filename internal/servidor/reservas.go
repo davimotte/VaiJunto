@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
+
+	"vaijunto/internal/carteira"
 	"vaijunto/internal/dominio"
 	"vaijunto/internal/protocolo"
 )
@@ -26,7 +29,8 @@ import (
 // rota, e um pedido que esqueceu "de" não pode ser tratado como se tivesse
 // pedido esse trecho.
 type reservarPedido struct {
-	Trechos *[]itemReservaPedido `json:"trechos"`
+	Trechos *[]itemReservaPedido    `json:"trechos"`
+	Pedido  *protocolo.PedidoLedger `json:"pedido"`
 }
 
 type itemReservaPedido struct {
@@ -90,7 +94,33 @@ func tratarReservar(req protocolo.Requisicao, n *nucleo, s *sessao) protocolo.Re
 
 	// O prazo de votação é do coordenador (D41), não da conexão: um ctx sem
 	// prazo aqui deixa a camada 5 decidir, que é quem conhece os prazos.
-	reserva, itinerario, err := n.coordenador.Reservar(context.Background(), passageiro, s.usuario.Usuario, itens)
+	var reserva dominio.Reserva
+	var itinerario dominio.Itinerario
+	var err error
+	if n.ledger != nil {
+		// [P3] seção 6.1 do PROJETO_P3.md: com ledger, o pedido assinado é
+		// obrigatório.
+		if pedido.Pedido == nil {
+			return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "Informe pedido (pedido_id, valor_centavos, assinatura).")
+		}
+		var pedidoID [32]byte
+		idBrutos, errID := hexParaBytes32(pedido.Pedido.PedidoID)
+		if errID != nil {
+			return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "O campo pedido.pedido_id precisa ser um hash hex de 32 bytes.")
+		}
+		pedidoID = idBrutos
+		assinatura, errAssin := carteira.DecodificarAssinatura(pedido.Pedido.Assinatura)
+		if errAssin != nil {
+			return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "O campo pedido.assinatura precisa ser uma assinatura hex válida.")
+		}
+		if s.usuario.Endereco == "" {
+			return respostaDeErroDeDominio(req.ID, dominio.ErrCarteiraNaoRegistrada)
+		}
+		passageiroEndereco := common.HexToAddress(s.usuario.Endereco)
+		reserva, itinerario, err = n.coordenador.ReservarLedger(context.Background(), passageiro, s.usuario.Usuario, itens, passageiroEndereco, pedidoID, pedido.Pedido.ValorCentavos, assinatura)
+	} else {
+		reserva, itinerario, err = n.coordenador.Reservar(context.Background(), passageiro, s.usuario.Usuario, itens)
+	}
 	if err != nil {
 		return respostaDeErroDeDominio(req.ID, err)
 	}
@@ -109,13 +139,13 @@ func tratarReservar(req protocolo.Requisicao, n *nucleo, s *sessao) protocolo.Re
 // valem. Passá-lo como true é justamente como o passageiro descobre que uma
 // reserva dele caiu na cascata de um cancelamento de carona — o servidor nunca
 // envia mensagem não solicitada (PROTOCOL.md, seção 1).
-func tratarListarMinhasReservas(req protocolo.Requisicao, estado *dominio.Estado, s *sessao) protocolo.Resposta {
+func tratarListarMinhasReservas(req protocolo.Requisicao, n *nucleo, s *sessao) protocolo.Resposta {
 	var pedido protocolo.ListarMinhasReservasRequisicao
 	if err := json.Unmarshal(req.Dados, &pedido); err != nil {
 		return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "O campo incluir_canceladas precisa ser booleano.")
 	}
 
-	reservas := estado.ReservasDoPassageiro(s.usuario.Usuario, pedido.IncluirCanceladas)
+	reservas := n.estado.ReservasDoPassageiro(s.usuario.Usuario, pedido.IncluirCanceladas)
 
 	resumos := make([]protocolo.ReservaResumo, 0, len(reservas))
 	for _, r := range reservas {
@@ -125,6 +155,7 @@ func tratarListarMinhasReservas(req protocolo.Requisicao, estado *dominio.Estado
 				CaronaID:      p.CaronaID,
 				Empresa:       p.Empresa,
 				Motorista:     p.Motorista,
+				Endereco:      p.Endereco,
 				Origem:        p.Origem,
 				Destino:       p.Destino,
 				Partida:       p.Partida,
@@ -140,10 +171,28 @@ func tratarListarMinhasReservas(req protocolo.Requisicao, estado *dominio.Estado
 			Partida:            r.Itinerario.Partida,
 			Chegada:            r.Itinerario.Chegada,
 			Trechos:            trechos,
+			Pagamento:          situacaoDoPagamento(n, r.ID),
 		})
 	}
 
 	return respostaOK(req.ID, protocolo.ListarMinhasReservasResposta{Reservas: resumos})
+}
+
+// situacaoDoPagamento lê a situação do pedido no ledger (seção 11.1 do
+// PROJETO_P3.md), ou "" no modo P2 ou se a leitura falhar — a listagem não
+// pode deixar de responder só porque o ledger está indisponível no instante
+// da consulta.
+func situacaoDoPagamento(n *nucleo, reservaID string) string {
+	if n.ledger == nil {
+		return ""
+	}
+	ctx, cancelar := context.WithTimeout(context.Background(), n.prazoLedger)
+	defer cancelar()
+	situacao, err := n.ledger.SituacaoDaViagem(ctx, reservaID)
+	if err != nil {
+		return ""
+	}
+	return situacao.String()
 }
 
 // tratarCancelarReserva desfaz a reserva do passageiro autenticado
@@ -165,7 +214,22 @@ func tratarCancelarReserva(req protocolo.Requisicao, n *nucleo, s *sessao) proto
 		return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "Informe reserva_id.")
 	}
 
-	avisos, err := n.estado.CancelarReserva(pedido.ReservaID, s.usuario.Usuario, time.Now().In(dominio.FusoDasCidades()))
+	var avisos []dominio.Aviso
+	var err error
+	if n.ledger != nil {
+		// [P3] seção 7.1 do PROJETO_P3.md: o prazo não é verificado aqui — o
+		// contrato já decidiu (D52) — e a assinatura CANCELAR é obrigatória.
+		if pedido.Assinatura == "" {
+			return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "Informe assinatura.")
+		}
+		assinatura, errAssin := carteira.DecodificarAssinatura(pedido.Assinatura)
+		if errAssin != nil {
+			return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "O campo assinatura precisa ser uma assinatura hex válida.")
+		}
+		avisos, err = n.coordenador.CancelarReservaLedger(context.Background(), pedido.ReservaID, s.usuario.Usuario, assinatura)
+	} else {
+		avisos, err = n.estado.CancelarReserva(pedido.ReservaID, s.usuario.Usuario, time.Now().In(dominio.FusoDasCidades()))
+	}
 	if err != nil {
 		return respostaDeErroDeDominio(req.ID, err)
 	}

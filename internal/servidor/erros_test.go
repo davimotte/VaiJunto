@@ -58,6 +58,9 @@ func TestTraducaoUsaCodigosDoProtocolo(t *testing.T) {
 		protocolo.CodigoSaldoInsuficiente:     true,
 		protocolo.CodigoAssinaturaInvalida:    true,
 		protocolo.CodigoLedgerIndisponivel:    true,
+		// Fase P3-4 (seção 11.3 do PROJETO_P3.md).
+		protocolo.CodigoIdentidadeJaRegistrada: true,
+		protocolo.CodigoRegistroRecusado:       true,
 	}
 	for sentinela, traducao := range traducaoErros {
 		if !conhecidos[traducao.Codigo] {

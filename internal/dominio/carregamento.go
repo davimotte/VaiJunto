@@ -12,6 +12,9 @@ type usuarioArquivo struct {
 	Senha   string `json:"senha"`
 	Nome    string `json:"nome"`
 	Perfil  string `json:"perfil"`
+	// CPF é fictício e opcional: só os usuários usados na demonstração do
+	// ledger (seção 8.1 do PROJETO_P3.md) o têm preenchido.
+	CPF string `json:"cpf,omitempty"`
 }
 
 // caronaArquivo é o formato de uma entrada de dados/caronas.json. Rota e
@@ -48,6 +51,7 @@ func CarregarUsuarios(conteudo []byte) (map[string]*Usuario, error) {
 			Senha:   u.Senha,
 			Nome:    u.Nome,
 			Perfil:  u.Perfil,
+			CPF:     u.CPF,
 		}
 	}
 	return usuarios, nil

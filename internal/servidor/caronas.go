@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
+
+	"vaijunto/internal/carteira"
 	"vaijunto/internal/dominio"
 	"vaijunto/internal/protocolo"
 )
@@ -170,6 +173,7 @@ func tratarDetalharCarona(req protocolo.Requisicao, estado *dominio.Estado, s *s
 				ReservaID: p.ReservaID,
 				Usuario:   p.Usuario,
 				Nome:      p.Nome,
+				Endereco:  p.Endereco,
 			})
 		}
 		trechos[t] = protocolo.TrechoDetalhado{
@@ -214,7 +218,34 @@ func tratarCancelarCarona(req protocolo.Requisicao, n *nucleo, s *sessao) protoc
 		return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "Informe carona_id.")
 	}
 
-	canceladas, avisos, err := n.estado.CancelarCarona(pedido.CaronaID, s.usuario.Usuario, time.Now().In(dominio.FusoDasCidades()))
+	var canceladas int
+	var avisos []dominio.Aviso
+	var err error
+	if n.ledger != nil {
+		// [P3] seção 7.2 do PROJETO_P3.md: retransmite cancelarCarona antes
+		// de aplicar localmente. Falha aqui não muda nada (nem assento nem
+		// dinheiro).
+		if pedido.Assinatura == "" {
+			return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "Informe assinatura.")
+		}
+		assinatura, errAssin := carteira.DecodificarAssinatura(pedido.Assinatura)
+		if errAssin != nil {
+			return respostaErro(req.ID, protocolo.CodigoCampoInvalido, "O campo assinatura precisa ser uma assinatura hex válida.")
+		}
+		if s.usuario.Endereco == "" {
+			return respostaDeErroDeDominio(req.ID, dominio.ErrCarteiraNaoRegistrada)
+		}
+		motoristaEndereco := common.HexToAddress(s.usuario.Endereco)
+		ctxLedger, cancelar := context.WithTimeout(context.Background(), n.prazoLedger)
+		_, errLedger := n.ledger.CancelarCarona(ctxLedger, pedido.CaronaID, motoristaEndereco, assinatura)
+		cancelar()
+		if errLedger != nil {
+			return respostaDeErroDeDominio(req.ID, errLedger)
+		}
+		canceladas, avisos, err = n.estado.CancelarCaronaLedger(pedido.CaronaID, s.usuario.Usuario, time.Now().In(dominio.FusoDasCidades()))
+	} else {
+		canceladas, avisos, err = n.estado.CancelarCarona(pedido.CaronaID, s.usuario.Usuario, time.Now().In(dominio.FusoDasCidades()))
+	}
 	if err != nil {
 		return respostaDeErroDeDominio(req.ID, err)
 	}

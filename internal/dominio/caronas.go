@@ -25,6 +25,11 @@ type PassageiroConfirmado struct {
 	ReservaID string
 	Usuario   string
 	Nome      string
+	// Endereco é o endereço do passageiro no ledger (D47), preenchido só
+	// quando ele é desta empresa: de um passageiro de outra empresa
+	// (participação remota) esta empresa não tem o Usuario, e portanto não
+	// tem como saber o endereço (seção 11.1 do PROJETO_P3.md).
+	Endereco string
 }
 
 // copia devolve uma cópia profunda da carona.
@@ -294,6 +299,7 @@ func detalharCarona(e *Estado, caronaID, motoristaID string) (Carona, [][]Passag
 		passageiro := PassageiroConfirmado{ReservaID: r.ID, Usuario: r.PassageiroID}
 		if u, ok := e.usuarios[r.PassageiroID]; ok {
 			passageiro.Nome = u.Nome
+			passageiro.Endereco = u.Endereco
 		}
 		adicionar(r.Itens, passageiro)
 	}

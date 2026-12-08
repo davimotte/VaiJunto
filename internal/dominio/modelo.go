@@ -17,6 +17,12 @@ type Usuario struct {
 	Nome    string
 	Perfil  string // "MOTORISTA" ou "PASSAGEIRO"
 
+	// CPF é fictício, só para a demonstração da migração (seção 8.1 do
+	// PROJETO_P3.md): é com ele que o servidor calcula
+	// hash(CPF ‖ SAL_IDENTIDADE) (D53) ao registrar a carteira. Vazio no
+	// modo P2, onde não é lido.
+	CPF string
+
 	// Endereco é o endereço no ledger (hex "0x…"), vazio até o usuário
 	// registrar a carteira (CARTEIRA_REGISTRADA, D47; seção 8.1 do
 	// PROJETO_P3.md). Fica como string, e não como um tipo do go-ethereum: o
@@ -270,9 +276,14 @@ type CaronaBusca struct {
 // validado. Na busca federada é também o que o passageiro precisa ver para
 // saber com quantas empresas vai viajar (PROJETO_P2.md, seção 5.6).
 type PernaItinerario struct {
-	CaronaID      string
-	Empresa       string
-	Motorista     string
+	CaronaID  string
+	Empresa   string
+	Motorista string
+	// Endereco é o endereço do motorista no ledger (D47), vazio sem carteira
+	// registrada ou no modo P2 (D54). É dele que o passageiro assina
+	// AVALIAR (D53) — o único jeito de saber esse endereço sem perguntar ao
+	// motorista.
+	Endereco      string
 	De, Ate       int
 	Origem        string
 	Destino       string

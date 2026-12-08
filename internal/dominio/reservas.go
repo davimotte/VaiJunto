@@ -98,6 +98,7 @@ func itinerarioDasPernas(pernas []Perna) Itinerario {
 			CaronaID:      p.CaronaID,
 			Empresa:       p.Empresa,
 			Motorista:     p.MotoristaNome,
+			Endereco:      p.MotoristaEndereco,
 			De:            p.De,
 			Ate:           p.Ate,
 			Origem:        p.Cidades[0],

@@ -19,6 +19,16 @@ const (
 	TipoReservar             = "RESERVAR"
 	TipoListarMinhasReservas = "LISTAR_MINHAS_RESERVAS"
 	TipoCancelarReserva      = "CANCELAR_RESERVA"
+
+	// Operações novas do protocolo v3 (seção 11.2 do PROJETO_P3.md), com
+	// ledger.
+	TipoRegistrarCarteira  = "REGISTRAR_CARTEIRA"
+	TipoConsultarSaldo     = "CONSULTAR_SALDO"
+	TipoComprarCreditos    = "COMPRAR_CREDITOS"
+	TipoAvaliar            = "AVALIAR"
+	TipoRegistrarAusencia  = "REGISTRAR_AUSENCIA"
+	TipoDenunciar          = "DENUNCIAR"
+	TipoConsultarReputacao = "CONSULTAR_REPUTACAO"
 )
 
 // Perfis de usuário (seção 5.2).

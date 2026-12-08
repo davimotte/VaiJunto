@@ -9,12 +9,17 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"net"
 	"strconv"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
+
 	"vaijunto/internal/dominio"
 	"vaijunto/internal/federacao"
+	"vaijunto/internal/ledger"
 	"vaijunto/internal/protocolo"
 	"vaijunto/internal/transacao"
 )
@@ -40,6 +45,38 @@ type BuscaFederada interface {
 	Buscar(ctx context.Context, origem, destino string, data time.Time) (federacao.Resultado, error)
 }
 
+// Ledger é o que a borda TCP precisa do ledger **fora** do 2PC (seção 11.2
+// do PROJETO_P3.md): registro de carteira, saldo, créditos e os três
+// registros de reputação assinados pelo usuário e retransmitidos (D48). As
+// operações do 2PC (bloquear/vincular/estornar/cancelar) ficam em
+// transacao.Ledger, que o coordenador já usa — esta interface é mais larga,
+// porque a borda fala com o contrato nestas operações sem passar por ele.
+//
+// Declarada aqui, no consumidor, como transacao.Ledger (regra 12 do
+// CLAUDE.md): *ledger.Ledger a satisfaz sem adaptador.
+type Ledger interface {
+	Registrar(ctx context.Context, usuario common.Address, hashIdentidade [32]byte) (*types.Receipt, error)
+	Migrar(ctx context.Context, usuario common.Address, novaEmpresa string, assinatura []byte) (*types.Receipt, error)
+	Emitir(ctx context.Context, usuario common.Address, valorCentavos int) (*types.Receipt, error)
+	CancelarCarona(ctx context.Context, caronaID string, motorista common.Address, assinatura []byte) (*types.Receipt, error)
+	Avaliar(ctx context.Context, txID string, motorista common.Address, nota uint8, assinatura []byte) (*types.Receipt, error)
+	RegistrarAusencia(ctx context.Context, txID string, motorista common.Address, assinatura []byte) (*types.Receipt, error)
+	Denunciar(ctx context.Context, txID string, autor, alvo common.Address, motivo uint8, assinatura []byte) (*types.Receipt, error)
+
+	Saldo(ctx context.Context, endereco common.Address) (int, error)
+	Reputacao(ctx context.Context, endereco common.Address) (ledger.Reputacao, error)
+	Usuario(ctx context.Context, endereco common.Address) (ledger.UsuarioInfo, error)
+	Nonce(ctx context.Context, endereco common.Address) (uint64, error)
+	SituacaoDaViagem(ctx context.Context, txID string) (ledger.Situacao, error)
+
+	ChainID() *big.Int
+	Contrato() common.Address
+}
+
+// Garante em tempo de compilação que *ledger.Ledger satisfaz esta interface
+// sem adaptador (regra 12 do CLAUDE.md).
+var _ Ledger = (*ledger.Ledger)(nil)
+
 // nucleo é o que uma conexão precisa para atender qualquer operação: o estado
 // desta empresa e a busca federada.
 //
@@ -54,6 +91,13 @@ type nucleo struct {
 	// recém-criados a ele, fora do lock do estado, para que os pares recebam
 	// CANCELAR_PERNAS/CARONA_CANCELADA mesmo que o par esteja fora do ar agora.
 	entregador *transacao.Entregador
+	// ledger é nil no modo P2 (D54); com ele, as operações da seção 11.2 do
+	// PROJETO_P3.md ficam disponíveis (internal/servidor/carteira.go).
+	ledger Ledger
+	// prazoLedger limita cada chamada direta da borda ao ledger (regra:
+	// chamadas ao ledger só com context.WithTimeout). Só importa quando
+	// ledger != nil.
+	prazoLedger time.Duration
 }
 
 // Servidor aceita conexões TCP e despacha cada uma para sua própria
@@ -85,6 +129,15 @@ func Escutar(endereco string, estado *dominio.Estado, busca BuscaFederada, coord
 		return nil, err
 	}
 	return &Servidor{listener: l, nucleo: &nucleo{estado: estado, busca: busca, coordenador: coordenador, entregador: entregador}}, nil
+}
+
+// UsarLedger liga o ledger ao servidor (D54): sem esta chamada, o modo
+// continua sendo o P2 exatamente como antes da fase P3-4. Mesmo padrão de
+// transacao.Participante.UsarLedger — um método à parte, e não um parâmetro
+// de Escutar, para que um boot sem --ledger não precise passar nada no lugar.
+func (s *Servidor) UsarLedger(l Ledger, prazoLedger time.Duration) {
+	s.nucleo.ledger = l
+	s.nucleo.prazoLedger = prazoLedger
 }
 
 // Endereco devolve o endereço em que o servidor está escutando.

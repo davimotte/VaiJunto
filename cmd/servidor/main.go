@@ -260,6 +260,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("servidor: não foi possível escutar em %s: %v", *endereco, err)
 	}
+	if ledgerCliente != nil {
+		s.UsarLedger(ledgerCliente, *prazoLedger)
+	}
 	// Ligado por padrão, para que a demonstração mostre o servidor
 	// trabalhando. Desligado nas medições da seção 8.3 (D19): cada linha é
 	// uma escrita síncrona no terminal, serializada pelo mutex do Logger, e

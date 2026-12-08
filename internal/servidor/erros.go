@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"vaijunto/internal/dominio"
+	"vaijunto/internal/ledger"
 	"vaijunto/internal/protocolo"
 )
 
@@ -104,6 +105,19 @@ var traducaoErros = map[error]erroTraduzido{
 	// D50, seção 6.1, passo 1: com ledger, o RESERVAR de um passageiro sem
 	// carteira registrada é recusado antes de qualquer gravação.
 	dominio.ErrCarteiraNaoRegistrada: {protocolo.CodigoCarteiraNaoRegistrada, "Você precisa registrar uma carteira antes de reservar com pagamento no ledger."},
+
+	// Reversões do contrato (internal/ledger/erros.go), retransmitidas pelas
+	// operações da fase P3-4 (seção 11.2 do PROJETO_P3.md). A tradução é a
+	// mesma tabela única, e não uma segunda em internal/servidor/carteira.go,
+	// pelo motivo de sempre: um erro novo sem entrada aqui também cai em
+	// ERRO_INTERNO, em vez de um código inventado por proximidade.
+	ledger.ErrSaldoInsuficiente:      {protocolo.CodigoSaldoInsuficiente, "Saldo insuficiente."},
+	ledger.ErrAssinaturaInvalida:     {protocolo.CodigoAssinaturaInvalida, "Assinatura inválida."},
+	ledger.ErrForaDoPrazo:            {protocolo.CodigoPrazoCancelamentoExpirado, "Fora do prazo de cancelamento."},
+	ledger.ErrRegistroRecusado:       {protocolo.CodigoRegistroRecusado, "O contrato recusou o registro: confira a viagem e se já não foi feito antes."},
+	ledger.ErrIdentidadeJaRegistrada: {protocolo.CodigoIdentidadeJaRegistrada, "Essa identidade já está registrada com outro endereço."},
+	ledger.ErrViolacao:               {protocolo.CodigoErroInterno, "Falha interna: o contrato recusou uma transição que deveria ser válida."},
+	ledger.ErrLedgerIndisponivel:     {protocolo.CodigoLedgerIndisponivel, "O ledger não respondeu a tempo."},
 }
 
 // respostaDeErroDeDominio monta a resposta de erro correspondente ao erro
