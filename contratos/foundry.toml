@@ -2,5 +2,17 @@
 src = "src"
 out = "out"
 libs = ["lib"]
+# Sem isso, o bytecode do Consorcio (D46: um só contrato, quatro módulos)
+# passa do limite do EIP-170 (24576 bytes) mesmo na rede do consórcio, cujo
+# genesis desarma esse limite (rede/genesis.json, "contractSizeLimit") —
+# porque a cadeia simulada do go-ethereum usada nos testes (seção 12.3 do
+# PROJETO_P3.md) não tem esse desarme e sempre aplica o EIP-170.
+optimizer = true
+optimizer_runs = 200
+# A rede do consórcio (rede/genesis.json) só ativa forks até a Berlin
+# ("berlinBlock": 0, sem "londonBlock" nem seguintes): sem isto, o solc usa o
+# padrão mais novo e emite PUSH0 (Shanghai), que o Besu rejeita ("Invalid
+# opcode: 0x5f") ao executar a implantação.
+evm_version = "berlin"
 
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
