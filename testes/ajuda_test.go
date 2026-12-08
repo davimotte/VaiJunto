@@ -13,6 +13,7 @@ import (
 
 	"vaijunto/internal/dominio"
 	"vaijunto/internal/federacao"
+	"vaijunto/internal/ledger"
 	"vaijunto/internal/persistencia"
 	"vaijunto/internal/servidor"
 	"vaijunto/internal/transacao"
@@ -108,6 +109,38 @@ type opcoesConsorcio struct {
 	// um ponto global armaria a queda nas três ao mesmo tempo, e o cenário
 	// deixaria de ser "a empresa X caiu no ponto Y".
 	falhaEm map[string]string
+
+	// ledgerAmb liga o consórcio ao ledger (D54): nil é o modo P2, e nada
+	// deste campo é olhado. Com ele, cada empresa ganha um *ledger.Ledger
+	// operado pela conta da D44/seção 13.2 e o Coordenador e o Participante
+	// passam a aceitar os métodos *Ledger (ReservarLedger,
+	// CancelarCaronaLedger etc. — seção 6 e 7 do PROJETO_P3.md).
+	ledgerAmb *ambienteLedger
+	// prazoLedger e intervaloConclusao sobrescrevem os padrões de produção
+	// (5 s e 10 s) pelos mesmos motivos de prazoFase2: os testes rodam
+	// contra a cadeia simulada, que minera na hora, e esperar os padrões de
+	// produção tornaria a suíte lenta sob -count=20.
+	prazoLedger        time.Duration
+	intervaloConclusao time.Duration
+}
+
+// prazoLedgerOuPadrao é o prazo de cada chamada ao ledger (D41 estendida):
+// 2 s quando o teste não o sobrescreve — a cadeia simulada minera na hora,
+// então o prazo quase nunca é exercido, e um valor pequeno basta.
+func (op opcoesConsorcio) prazoLedgerOuPadrao() time.Duration {
+	if op.prazoLedger > 0 {
+		return op.prazoLedger
+	}
+	return prazoNosTestes
+}
+
+// intervaloConclusaoOuPadrao é o intervalo da tarefa periódica da seção 6.6:
+// bem curto nos testes, para que TL-2 não espere os 10 s de produção.
+func (op opcoesConsorcio) intervaloConclusaoOuPadrao() time.Duration {
+	if op.intervaloConclusao > 0 {
+		return op.intervaloConclusao
+	}
+	return 50 * time.Millisecond
 }
 
 // empresa é uma empresa do consórcio no ar, com as peças que o boot liga
@@ -127,6 +160,7 @@ type empresa struct {
 	registro     *saidaSegura
 	wal          *persistencia.Arquivo // nil quando o log é só em memória
 	relogio      *transacao.Relogio
+	ledger       *ledger.Ledger // nil no modo P2 (D54)
 
 	// O que um religamento precisa repetir: o endereço, que é fixo porque a
 	// lista de pares é estática (D20), e a semente, que é carregada antes do
@@ -229,15 +263,26 @@ func montarEmpresa(t *testing.T, nome string, usuarios, caronas []byte, op opcoe
 		e.falha = injetor
 	}
 	e.participante = transacao.NovoParticipante(estado, e.falha)
-	// Nasce sem rede, como em cmd/servidor/main.go: a rede desta empresa só
-	// existe depois que todos os endereços do consórcio são conhecidos
-	// (ligarEmpresa), e UsarRede a injeta então.
-	e.entregador = transacao.NovoEntregador(transacao.ConfigEntregador{
+	cfgEntregador := transacao.ConfigEntregador{
 		Empresa:      nome,
 		Estado:       estado,
 		Falha:        e.falha,
 		PrazoEntrega: op.prazoFase2,
-	})
+	}
+	if op.ledgerAmb != nil {
+		e.ledger = op.ledgerAmb.LedgerDe(t, nome, op.prazoLedgerOuPadrao())
+		e.participante.UsarLedger(e.ledger, op.prazoLedgerOuPadrao())
+		// e.ledger não entra direto no campo Ledger (transacao.Ledger): um
+		// *ledger.Ledger nil atribuído a uma interface produz uma interface
+		// não-nil (o "nil gotcha" do Go), e o modo P2 (D54) depende de
+		// ConfigEntregador.Ledger ficar == nil de verdade.
+		cfgEntregador.Ledger = e.ledger
+		cfgEntregador.PrazoLedger = op.prazoLedgerOuPadrao()
+	}
+	// Nasce sem rede, como em cmd/servidor/main.go: a rede desta empresa só
+	// existe depois que todos os endereços do consórcio são conhecidos
+	// (ligarEmpresa), e UsarRede a injeta então.
+	e.entregador = transacao.NovoEntregador(cfgEntregador)
 	estado.UsarRelogio(e.relogio.Agora)
 	if op.dirLogs != "" {
 		e.wal = instalarWAL(t, estado, filepath.Join(op.dirLogs, nome+".wal"))
@@ -271,6 +316,7 @@ func (e *empresa) configREST(op opcoesConsorcio) federacao.Config {
 		Falha:        e.falha,
 		Auditoria:    op.auditoria,
 		Entregador:   e.entregador,
+		ModoLedger:   op.ledgerAmb != nil,
 	}
 }
 
@@ -325,10 +371,13 @@ func ligarEmpresa(t *testing.T, e *empresa, consorcio map[string]*empresa, op op
 	if op.redeEmMemoria != nil {
 		op.redeEmMemoria.Registrar(e.nome, e.participante)
 		op.redeEmMemoria.RegistrarFederacao(e.nome, e.estado, e.entregador)
+		if op.ledgerAmb != nil {
+			op.redeEmMemoria.RegistrarModoLedger(e.nome)
+		}
 		e.rede = op.redeEmMemoria.De(e.nome)
 	}
 	e.entregador.UsarRede(e.rede)
-	e.coordenador = transacao.NovoCoordenador(transacao.ConfigCoordenador{
+	cfgCoordenador := transacao.ConfigCoordenador{
 		Empresa:      e.nome,
 		Estado:       e.estado,
 		Relogio:      e.relogio,
@@ -340,7 +389,15 @@ func ligarEmpresa(t *testing.T, e *empresa, consorcio map[string]*empresa, op op
 		PrazoVotacao: op.prazoVotacao,
 		PrazoAguarde: op.prazoAguarde,
 		PrazoFase2:   op.prazoFase2,
-	})
+	}
+	if op.ledgerAmb != nil {
+		// Mesmo cuidado do nil gotcha de montarEmpresa: só atribui à
+		// interface quando o ponteiro é de fato não-nil.
+		cfgCoordenador.Ledger = e.ledger
+		cfgCoordenador.PrazoLedger = op.prazoLedgerOuPadrao()
+		cfgCoordenador.IntervaloConclusao = op.intervaloConclusaoOuPadrao()
+	}
+	e.coordenador = transacao.NovoCoordenador(cfgCoordenador)
 	e.terminador = transacao.NovoTerminador(transacao.ConfigTerminador{
 		Empresa:       e.nome,
 		Estado:        e.estado,
@@ -379,6 +436,10 @@ func ligarEmpresa(t *testing.T, e *empresa, consorcio map[string]*empresa, op op
 	e.coordenador.Recuperar()
 	e.terminador.Recuperar()
 	e.entregador.Recuperar()
+	if op.ledgerAmb != nil {
+		_, _, avisos := e.coordenador.RecuperarLedger(context.Background())
+		e.entregador.Enfileirar(avisos)
+	}
 }
 
 // derrubarEmpresa simula a queda de uma empresa: as portas param de responder,
