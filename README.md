@@ -1,33 +1,35 @@
 # VAIJUNTO
 
 Consórcio de empresas de carona compartilhada. Cada empresa tem o **seu**
-servidor, com os seus dados, e as três cooperam por uma API REST para que um
-passageiro reserve, de forma atômica, um itinerário com trechos de empresas
-diferentes. **Não há servidor central, coordenador fixo nem armazenamento
-compartilhado.**
+servidor, com os seus dados, e as três cooperam por REST para reservar, de
+forma atômica, um itinerário com trechos de empresas diferentes. Desde o P3,
+dinheiro e conduta — moeda, pagamento, cancelamento e reputação — vivem num
+**ledger distribuído** (Hyperledger Besu, QBFT), e não em nenhum servidor.
+**Nada centralizado: nem servidor único, nem banco compartilhado, nem operador
+de saldo ou reputação.**
 
-**Problema 2 de TEC502 — Concorrência e Conectividade.** Entrega individual,
-com apresentação e relatório no formato SBC. O Problema 1, de servidor único,
-está preservado na tag `p1-final`.
+**Problema 3 de TEC502 — Concorrência e Conectividade.** Entrega individual,
+com apresentação e relatório no formato SBC. O Problema 1 (servidor único)
+está na tag `p1-final`; o Problema 2 (consórcio sem ledger), na tag `p2-final`.
 
 **Autor:** Davi Zardo Motté
 
 ## O problema
 
 Motoristas publicam caronas com rota, horário, assentos e preço por trecho.
-Passageiros buscam itinerários entre duas cidades e reservam assentos. Como o
-veículo passa por cidades intermediárias, a disponibilidade é controlada **por
-trecho**: um assento ocupado entre a primeira e a segunda cidade permanece livre
-nos trechos seguintes.
+Passageiros buscam itinerários entre duas cidades e reservam assentos, com a
+disponibilidade controlada por trecho. No P2, a reserva de um itinerário com
+pernas de empresas diferentes já era atômica por **two-phase commit**, sem
+servidor único e sem relógio físico ordenando eventos entre empresas.
 
-No P1 isso acontecia dentro de um servidor só, e uma seção crítica única
-resolvia tudo. No P2 as caronas de um itinerário podem pertencer a empresas
-diferentes, em máquinas diferentes, e a confirmação continua tendo de ser
-**atômica**: ou todos os trechos são reservados, ou nenhum. Com passageiros de
-empresas distintas disputando o mesmo assento ao mesmo tempo, e com relógios que
-não estão sincronizados, o sistema nunca pode vender o mesmo assento duas vezes
-nem deixar assentos presos por uma reserva que não se concluiu — inclusive
-quando um dos servidores cai no meio da operação.
+O P3 acrescenta o que o enunciado pede do consórcio: uma moeda digital sem
+gasto duplo, o pagamento do itinerário consistente com a reserva (quem reserva
+tem o dinheiro preso; quem viaja recebe; quem não viaja não recebe metade),
+cancelamento decidido pela rede e não pelo servidor que atendeu o pedido,
+reputação pública e permanente, e auditoria por quem não é nenhuma das três
+empresas. Nada disso pode depender de um operador central — por isso o estado
+de dinheiro e reputação sai do servidor e vai para uma rede de 4 validadores
+que as três empresas e o consórcio operam juntos.
 
 ## Arquitetura
 
@@ -37,142 +39,259 @@ flowchart LR
         PA[passageiro] -- TCP 9000 --> SA[servidor]
         MA[motorista] -- TCP 9000 --> SA
         SA --- WA[("WAL<br/>vaijunto.wal")]
+        SA -. JSON-RPC .- BA_L[("besu-vaijunto<br/>validador")]
     end
     subgraph ES["Máquina B — rotacapixaba"]
         PB[passageiro] -- TCP 9000 --> SB[servidor]
         MB[motorista] -- TCP 9000 --> SB
         SB --- WB[("WAL<br/>rotacapixaba.wal")]
+        SB -. JSON-RPC .- BB_L[("besu-rotacapixaba<br/>validador")]
     end
     subgraph RJ["Máquina C — rotafluminense"]
         PC[passageiro] -- TCP 9000 --> SC[servidor]
         MC[motorista] -- TCP 9000 --> SC
         SC --- WC[("WAL<br/>rotafluminense.wal")]
+        SC -. JSON-RPC .- BC_L[("besu-rotafluminense<br/>validador")]
+    end
+    subgraph CO["Máquina D — consórcio"]
+        BD_L[("besu-consorcio<br/>validador")]
+        AU[vjauditor]
+        AU -. JSON-RPC .- BD_L
     end
     SA <-->|"REST 8080"| SB
     SB <-->|"REST 8080"| SC
     SA <-->|"REST 8080"| SC
+    BA_L <-.->|QBFT| BB_L
+    BB_L <-.->|QBFT| BC_L
+    BA_L <-.->|QBFT| BC_L
+    BA_L <-.->|QBFT| BD_L
+    BB_L <-.->|QBFT| BD_L
+    BC_L <-.->|QBFT| BD_L
 ```
 
-Cada servidor tem **duas portas**: a TCP do P1 (9000), para os clientes da
-própria empresa, e a HTTP (8080), para os pares do consórcio. Cada empresa
-guarda só os dados dela; de outras empresas, apenas referências opacas e nome de
-exibição (D32). Um cliente só fala com o servidor da sua empresa, e nunca com os
-outros.
+Cada servidor de empresa tem **duas portas de cliente** (TCP 9000 do P1, HTTP
+8080 do consórcio) e fala com **o seu próprio nó Besu e com o do consórcio**
+(`--ledger`, D45). Nenhuma empresa guarda saldo, pagamento ou reputação de
+ninguém: isso só existe nos 4 validadores, e qualquer um deles pode cair sem
+que os outros 3 percam o consenso (D44).
 
-Oito camadas, das quais só uma conhece prazo e retransmissão
-(`PROJETO_P2.md`, seção 5.2):
-
-| # | Camada | Pacote |
-|---|---|---|
-| 1–4 | Pilha TCP dos clientes | `servidor`, `protocolo` |
-| 1–4' | Pilha REST dos pares | `federacao` |
-| 5 | Coordenação distribuída: 2PC, Lamport, wait-die, terminação, outbox | `transacao` |
-| 6 | Domínio, sobre o estado já travado | `dominio` |
-| 7 | Estado: um mutex por servidor, com gravação no log na mesma seção crítica | `dominio` |
-| 8 | Persistência: arquivo, `fsync` e leitura no boot | `persistencia` |
-
-A camada 5 é a única que espera, e **nunca espera segurando o lock** da camada
-7: chama o estado, solta, faz a E/S de rede e volta ao estado com o resultado.
+O `internal/ledger` é a única porta para o nó Besu (regra 12); o contrato
+`Consorcio` (Solidity) é a autoridade sobre dinheiro e reputação (regra 10); a
+chave privada do usuário nunca sai do cliente (regra 9) — o servidor só
+retransmite mensagens já assinadas.
 
 ## Documentação
 
 | Documento | Conteúdo |
 |---|---|
-| [`PROJETO_P2.md`](PROJETO_P2.md) | Decisões D20–D42, modelo, algoritmos, invariantes, plano de teste, medições e fases |
-| [`API_CONSORCIO.md`](API_CONSORCIO.md) | Contrato REST entre os servidores: recursos, códigos, diagramas de sequência |
-| [`PROTOCOL.md`](PROTOCOL.md) | Contrato TCP entre cliente e o servidor da sua empresa (v2) |
-| [`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md) | Operação em três máquinas: preparar, demonstrar, medir e lidar com a queda provocada |
-| [`PROJETO.md`](PROJETO.md) | **Histórico do P1.** Explica o código herdado, mas tem decisões revogadas pelo P2 |
+| [`PROJETO_P3.md`](PROJETO_P3.md) | Decisões D43+, contrato, pagamento no 2PC, cancelamento, reputação, testes, fases |
+| [`PROJETO_P2.md`](PROJETO_P2.md) | Decisões D20–D42, 2PC, wait-die, WAL, recuperação — vale em tudo que o P3 não altera |
+| [`API_CONSORCIO.md`](API_CONSORCIO.md) | Contrato REST entre os servidores |
+| [`PROTOCOL.md`](PROTOCOL.md) | Contrato TCP entre cliente e o servidor da sua empresa (v3) |
+| [`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md) | Laboratório de 4 máquinas: preparar, demonstrar os 11 itens do barema, lidar com queda e adulteração provocadas |
+| [`PROJETO.md`](PROJETO.md) | **Histórico do P1.** Explica o código herdado, mas tem decisões revogadas |
 
 Em conflito, vale a ordem da tabela.
 
-## Escolhas técnicas
+## O que continua do P2
 
-Cada uma tem a justificativa completa na decisão indicada do `PROJETO_P2.md`.
+Sem `--ledger`, o servidor se comporta exatamente como no P2 — mesmo 2PC, WAL,
+wait-die, terminação e outbox — e a suíte do P2 passa sem alteração (D54). O
+mutex por servidor (regra 1), a proibição de E/S de rede com o lock
+(regra 2, que agora cobre toda chamada ao ledger), o write-ahead (regra 3), o
+assento em espera só no participante (regra 4) e a idempotência por `txID`
+(regra 6) continuam intactos. O que muda é **quem decide dinheiro**: antes era
+o servidor, dentro do prazo `ANTECEDENCIA_CANCELAMENTO`; agora é o contrato,
+que tem a antecedência como parâmetro próprio (D52).
 
-| Escolha | Decisão |
-|---|---|
-| **Go, só biblioteca padrão.** `go.mod` sem nenhum `require` | D01 |
-| **Lista estática de pares** (`--pares`), sem descoberta nem registro central | D20 |
-| **Two-phase commit**, com o coordenador sendo a empresa do passageiro — papel que se distribui, nunca fixo | D21 |
-| **Write-ahead log por empresa**, com `fsync` antes de qualquer resposta que comprometa o servidor | D22 |
-| **Abort presumido**: a decisão de abortar não é gravada; quem não a recebe descobre perguntando | D23 |
-| **Precedência por relógio de Lamport com wait-die.** Relógio físico nunca ordena eventos entre servidores | D24 |
-| **Contadores por trecho com assentos em espera**, que só existem na máquina de estados do participante | D25 |
-| **Busca federada sob demanda**, em paralelo, com resposta parcial quando um par não responde | D26 |
-| **Identificadores globais com prefixo da empresa** (`rotacapixaba:car-1`) | D27 |
-| **REST com `net/http`**, JSON, e toda operação idempotente pelo `txID` | D28 |
-| **Detecção de falha por timeout.** A queda de um par nunca é erro fatal | D30 |
-| **Catálogo de cidades comum**, compilado nos três binários — padrão, não dado compartilhado | D33 |
+## Os 11 itens do barema
 
-O que **deixou de valer** do P1: estado só em memória (D02 → D22), reserva numa
-seção crítica única (D07 → D21), prazos só no transporte (D17 → prazos decidem
-abort e liberação) e servidor único (RNF10 → N servidores pares). O mutex global
-(D04) continua existindo, mas vale **por servidor** e não protege o itinerário
-inteiro.
+Cada item cita a decisão do `PROJETO_P3.md` que o resolve e como demonstrar ou
+testar.
+
+### 1. Arquitetura e plataforma
+
+4 validadores Besu/QBFT (um por empresa, um do consórcio), go-ethereum como
+biblioteca Go (D45), contrato em Solidity compilado e testado com Foundry.
+Nenhum banco de dados: o estado de dinheiro e reputação é só o ledger; o
+estado de caronas e sessões continua no WAL de cada empresa.
+
+**Decisão:** D43, D44, seção 4. **Demonstração:** diagrama acima; as 4
+máquinas subindo pelo laboratório (seção "Laboratório" abaixo).
+
+### 2. Consenso e disponibilidade
+
+QBFT com 4 validadores: um bloco fica definitivo com 3 assinaturas de 4. A
+rede segue com 1 nó fora; para com 2 fora, e nenhuma operação de valor é
+aceita sem resposta do ledger (`LEDGER_INDISPONIVEL`).
+
+**Decisão:** D44, seção 9.1–9.2. **Demonstração:**
+
+```bash
+scripts/rede-derrubar.sh 1   # a rede segue; peça um PAGAR/concluir
+scripts/rede-derrubar.sh 2   # para; LEDGER_INDISPONIVEL
+scripts/rede-religar.sh      # o nó religado alcança a altura dos outros
+```
+
+### 3. Imutabilidade e adulteração
+
+O hash de cada bloco cobre o anterior e a raiz das transações: reescrever um
+bloco antigo quebra a cadeia e os selos dos validadores. O Besu recusa a
+importação de uma cadeia adulterada antes mesmo do nó voltar à rede.
+
+**Decisão:** D56, seção 9.3. **Demonstração:**
+
+```bash
+scripts/adulterar.sh <no>
+vjauditor --nos <endereco-do-no-adulterado> cadeia   # aponta a divergência
+```
+
+### 4. Moeda e gasto duplo
+
+`uint256` em Solidity (1 VJC = 1 centavo), `int` em centavos no Go. Todo
+crédito nasce de `emitir` (só o operador da própria empresa) e morre só em
+`bloquear`/`transferir` com saldo suficiente — I-P3-1.
+
+**Decisão:** D49, seção 5.3. **Demonstração (TL-4):** duas reservas
+simultâneas do mesmo passageiro, com saldo para uma só: uma bloqueia, a outra
+reverte por saldo insuficiente.
+
+### 5. Pagamento do itinerário
+
+O `BLOQUEAR` já assinado pelo passageiro entra no `bloquear` do contrato antes
+da votação do 2PC (fora do lock); a decisão do coordenador grava
+`LEDGER_VINCULAR` ou `LEDGER_ESTORNAR` na mesma seção crítica do WAL; ao
+chegar a hora da viagem, `concluir` paga **todos** os motoristas na mesma
+transação — nunca metade.
+
+**Decisão:** D50, D51, seção 6. **Demonstração:** reservar um itinerário com
+perna em cada empresa e observar, pelo `vjauditor`, os 3 pagamentos no mesmo
+bloco depois da conclusão (automática, por `--intervalo-conclusao`).
+
+### 6. Regras de cancelamento
+
+Quem decide um cancelamento é o contrato, com a antecedência como parâmetro
+dele (`antecedenciaCancelamento`), não um prazo verificado pelo servidor
+(D52, que revoga a D13 do P2).
+
+**Decisão:** D52, seção 7. **Demonstração:** cancelar dentro do prazo
+(devolve 100%) e fora dele (`cancelar` recusado, ou aceito com tardio
+registrado para o motorista — TC-8).
+
+### 7. Reputação
+
+Avaliação, ausência, cancelamento tardio e denúncia são eventos do contrato,
+permanentes, vinculados ao endereço do usuário — não a um registro de
+servidor. A migração entre empresas preserva o endereço e o histórico.
+
+**Decisão:** D53, seção 8. **Demonstração:** avaliar um motorista depois da
+viagem; migrar `rafael` de empresa pelo mesmo CPF e checar, pelo
+`vjauditor usuario`, que a reputação continuou no mesmo endereço.
+
+### 8. Identidade e assinatura
+
+A chave privada nunca sai do cliente (D48); toda operação que gasta dinheiro
+ou marca reputação chega ao servidor como mensagem assinada, que ele só
+retransmite. Uma assinatura forjada ou de outra chave é recusada pelo
+contrato (`ecrecover`), nunca aceita por confiança no servidor.
+
+**Decisão:** D47, D48, seção 8.1. **Demonstração (TC-2):** um `BLOQUEAR`
+com assinatura de outra chave reverte; o servidor não tem como gastar em nome
+do usuário porque nunca teve a chave dele.
+
+### 9. Auditoria
+
+`cmd/vjauditor` é somente leitura e não conhece nenhum servidor de empresa —
+só nós Besu. Reconstrói saldo, itinerário e reputação a partir dos eventos.
+
+**Decisão:** D55, seção 10. **Demonstração:** derrubar os 3 servidores de
+empresa e, com eles fora do ar, consultar um itinerário e um saldo só pelo nó
+do consórcio:
+
+```bash
+docker compose stop vaijunto rotacapixaba rotafluminense
+docker compose run --rm vjauditor itinerario <txID>
+docker compose run --rm vjauditor invariantes
+```
+
+### 10. Testes
+
+Contrato (Foundry), integração Go com a cadeia simulada do go-ethereum, e
+scripts de rede contra o Besu real.
+
+**Decisão:** seção 12. **Demonstração:** ver "Testes" abaixo.
+
+### 11. Emulação em laboratório
+
+4 máquinas: 3 empresas, cada uma com o seu nó Besu e o seu servidor; 1 máquina
+do consórcio, com o quarto nó e o auditor. `docker run` por máquina, nunca
+`docker compose` (que pressupõe uma rede Docker só, inexistente entre
+máquinas físicas).
+
+**Decisão:** seção 13. **Demonstração:** `scripts/lab-subir.sh <maquina>` em
+cada uma, na ordem da seção "Laboratório" abaixo.
 
 ## Pré-requisitos
 
 - **Go 1.23** para compilar e rodar os testes.
-- **Docker** com Compose para subir as três empresas e para o laboratório.
+- **Docker** com Compose para o desenvolvimento e para o laboratório.
+- **Foundry** (`forge`) para compilar e testar o contrato.
+- go-ethereum entra só como **biblioteca Go** (`go.mod`); Besu é a imagem
+  Docker oficial, sem código nosso.
 
-Nenhuma dependência externa: `go.mod` não tem nenhum `require`.
+## Subindo o consórcio para desenvolvimento
 
-## Subindo as três empresas
-
-O jeito normal de rodar o consórcio inteiro numa máquina:
+Um `docker-compose.yml` só, com 4 nós Besu, a implantação do contrato (uma vez
+só, de forma idempotente) e as três empresas em modo `--ledger`:
 
 ```bash
 docker compose up --build -d
 ```
 
-Sobe `vaijunto`, `rotacapixaba` e `rotafluminense`. Dentro do contêiner todas
-escutam em 9000 e 8080; o host as distingue assim:
+| Serviço | TCP (clientes) | HTTP (pares) | JSON-RPC (ledger) |
+|---|---|---|---|
+| `vaijunto` | `localhost:9001` | `localhost:8081` | `besu-vaijunto:8545` (interno) |
+| `rotacapixaba` | `localhost:9002` | `localhost:8082` | `besu-rotacapixaba:8545` |
+| `rotafluminense` | `localhost:9003` | `localhost:8083` | `besu-rotafluminense:8545` |
+| `besu-*` / `besu-consorcio` | — | — | `localhost:18545`–`18548` (host) |
 
-| Empresa | TCP (clientes) | HTTP (pares) | Dados | Estado |
-|---|---|---|---|---|
-| `vaijunto` | `localhost:9001` | `localhost:8081` | `dados/vaijunto/` | `estado/vaijunto/` |
-| `rotacapixaba` | `localhost:9002` | `localhost:8082` | `dados/rotacapixaba/` | `estado/rotacapixaba/` |
-| `rotafluminense` | `localhost:9003` | `localhost:8083` | `dados/rotafluminense/` | `estado/rotafluminense/` |
-
-Conferindo que subiram:
+Antes do primeiro `up` com `estado/` limpo, crie os diretórios que os
+contêineres escrevem (o Docker os cria como `root` se não existirem, e o
+servidor, rodando como `${UID}:${GID}`, não conseguiria escrever neles):
 
 ```bash
-curl -s http://localhost:8082/saude
+mkdir -p estado/vaijunto estado/rotacapixaba estado/rotafluminense \
+         estado/besu-vaijunto estado/besu-rotacapixaba \
+         estado/besu-rotafluminense estado/besu-consorcio
 ```
 
-```json
-{"empresa":"rotacapixaba","versao_api":1,"instante":"2026-11-03T11:25:47.749706005-03:00"}
-```
-
-Os clientes ficam no perfil `clientes`, para que `docker compose up` suba só as
-empresas. Escolha a empresa pela variável de ambiente:
+O serviço `implantar` sobe o contrato uma única vez — o endereço é
+determinístico (mesma chave implantadora, mesma genesis, `nonce` 0) e já está
+fixo nas flags `--contrato` dos três servidores e do `vjauditor`. Clientes e
+auditor ficam no perfil `clientes`:
 
 ```bash
 docker compose run --rm passageiro                                        # vaijunto
 docker compose run --rm -e VAIJUNTO_SERVIDOR=rotacapixaba:9000 passageiro
-docker compose run --rm -e VAIJUNTO_SERVIDOR=rotafluminense:9000 motorista
+docker compose run --rm vjauditor cadeia
+docker compose run --rm vjauditor invariantes
 ```
 
-O `docker-compose.yml` serve **só ao desenvolvimento**: ele resolve
-`http://rotacapixaba:8080` pela rede interna do Docker. No laboratório, cada
-máquina sobe a sua empresa com `docker run` — é o [`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md).
+As carteiras de cliente ficam em `./.carteiras` no host (volume), com o ponto
+inicial porque é assim que o `go build ./...` do host pula o diretório mesmo
+que algum contêiner o crie como `root` — um caminho sem o ponto quebraria o
+build do host nessa condição.
 
-O log de cada empresa fica em `estado/<empresa>/`, no host e não dentro do
-contêiner: `docker compose down` não perde o que foi publicado e reservado. Para
-recomeçar do zero, apague os `.wal` — a semente é recarregada em todo boot
-(D37):
+Para recomeçar do zero:
 
 ```bash
-docker compose down && rm -f estado/*/*.wal
+docker compose down
+rm -f estado/*/*.wal
+docker run --rm -v "$(pwd)/estado:/e" alpine sh -c 'rm -rf /e/besu-*/* /e/besu-*/.[!.]*' 2>/dev/null || true
+rm -rf .carteiras/*
 ```
 
-O compose roda os servidores com `user: "${UID:-1000}:${GID:-1000}"`, para que
-o `.wal` não nasça com dono `root`. Em `bash`, `UID` é somente leitura e não é
-exportada, então o padrão 1000 é o que vale; se o seu usuário não for 1000, crie
-um `.env` na raiz com `UID=` e `GID=` antes de subir.
-
-### Uma empresa só, sem Docker
+### Uma empresa só, sem Docker (modo P2, sem ledger)
 
 ```bash
 go run ./cmd/servidor --empresa vaijunto \
@@ -181,220 +300,153 @@ go run ./cmd/servidor --empresa vaijunto \
   --pares rotacapixaba=http://localhost:8082,rotafluminense=http://localhost:8083
 ```
 
-As flags estão todas na seção 13.1 do `PROJETO_P2.md`. As que mais importam:
-`--empresa` (obrigatória, prefixa todos os IDs), `--dados`, `--pares`, `--log`,
-`--endereco` (TCP, `0.0.0.0:9000`), `--endereco-pares` (HTTP, `0.0.0.0:8080`),
-`--log-operacoes` e `--auditoria`. Sem `--log`, o estado é volátil e o servidor
-avisa na subida.
+Sem `--ledger`, o comportamento é idêntico ao P2 (D54). As flags do ledger
+(`--ledger`, `--contrato`, `--chave-empresa`, `--intervalo-conclusao`) estão na
+seção 13.2 do `PROJETO_P3.md`.
 
-Os clientes leem o endereço de `VAIJUNTO_SERVIDOR`:
+Os clientes (`passageiro`, `motorista`) continuam menus interativos com uma
+conexão por sessão (D15), lendo `VAIJUNTO_SERVIDOR`. No primeiro login, quem
+ainda não tem carteira escolhe entre criar uma nova ou importar um keystore
+existente — é o caminho da migração entre empresas (seção 8.1).
 
-```bash
-VAIJUNTO_SERVIDOR=localhost:9001 go run ./cmd/passageiro
-VAIJUNTO_SERVIDOR=localhost:9001 go run ./cmd/motorista
-```
+## Laboratório (4 máquinas)
 
-São **menus interativos**, com uma única conexão TCP por sessão, do `LOGIN` ao
-`LOGOUT` (D15). O usuário nunca digita identificador: ao escolher um item pelo
-número, o cliente devolve ao servidor os campos que ele mesmo recebeu na
-resposta anterior. Cada perna do itinerário mostra a empresa dona, e uma busca
-que não ouviu todo o consórcio sai com um aviso de resultado parcial.
-
-### Exercitando sem cliente
-
-O protocolo é o contrato, nos dois lados. Uma requisição TCP crua
-([`PROTOCOL.md` §5.1](PROTOCOL.md#51-ping)):
+Cada máquina sobe com `docker run`, nunca `docker compose` — não há uma rede
+Docker compartilhada entre máquinas físicas. `rede/lab.env` guarda os 4 IPs; o
+script resolve os nomes `besu-<empresa>` para os IPs reais com `--add-host` e
+só então inicia o nó local, implanta o contrato (se ainda não implantado) e
+inicia o servidor (ou o auditor, na máquina do consórcio):
 
 ```bash
-printf '{"id":"1","tipo":"PING","dados":{}}\n' | nc -q1 localhost 9001
+# em cada máquina, antes da primeira vez (e de novo a cada mudança no código):
+docker build -f Dockerfile.servidor -t vaijunto-servidor .
+docker build -f Dockerfile.cliente  -t vaijunto-cliente  .
+
+$EDITOR rede/lab.env                   # os 4 IPs reais, iguais nas 4 máquinas
+scripts/lab-subir.sh vaijunto          # na máquina A
+scripts/lab-subir.sh rotacapixaba      # na máquina B
+scripts/lab-subir.sh rotafluminense    # na máquina C
+scripts/lab-subir.sh consorcio         # na máquina D
 ```
 
-E a API entre servidores, à mão
-([`API_CONSORCIO.md` §7](API_CONSORCIO.md#7-exemplo-com-curl)) — útil na
-arguição, porque mostra que entre os servidores só há HTTP e JSON.
+A ordem importa pouco entre as 3 empresas (QBFT tolera isso), mas o
+`vjauditor` da máquina D só funciona depois que os 4 nós já trocaram blocos.
+Os comandos exatos, por máquina, e a ordem recomendada estão no
+[`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md).
 
 ## Registro de operações
 
-Com `--log-operacoes` ligado, que é o padrão, o terminal do servidor mostra uma
-linha por operação de cliente e por mensagem trocada com um par. É por ele que o
-2PC fica visível:
+Como no P2 (`--log-operacoes`, padrão ligado): uma linha por operação de
+cliente e por mensagem entre servidores. A chamada ao ledger aparece como uma
+linha própria, fora do lock:
 
 ```
-11:26:39.490 [vaijunto] → rotacapixaba POST /transacoes/vaijunto:res-3c590165/preparar L=105 → 200 (5.697 ms)
-11:26:39.492 [vaijunto] → rotafluminense POST /transacoes/vaijunto:res-3c590165/preparar L=105 → 200 (7.870 ms)
-11:26:39.495 [vaijunto] DECISAO tx="vaijunto:res-3c590165" carimbo=(105,vaijunto) → CONFIRMAR
-11:26:39.495 [172.18.0.1:47596] maria    RESERVAR               id="2" → OK (11.065 ms)
-11:26:39.497 [vaijunto] → rotacapixaba POST /transacoes/vaijunto:res-3c590165/confirmar L=108 → 200 (2.453 ms)
-11:26:39.500 [vaijunto] → rotafluminense POST /transacoes/vaijunto:res-3c590165/confirmar L=110 → 200 (2.642 ms)
-11:26:39.503 [vaijunto] DECISAO tx="vaijunto:res-3c590165" → CONCLUIDA
+11:26:39 [vaijunto] → ledger bloquear(pedido=..., valor=43000) → OK bloco=812
+11:26:39 [vaijunto] → rotacapixaba POST /transacoes/.../preparar → 200
+11:26:39 [vaijunto] → rotafluminense POST /transacoes/.../preparar → 200
+11:26:39 [vaijunto] DECISAO tx="..." → CONFIRMAR (grava LEDGER_VINCULAR)
+11:26:39 [172.18.0.1:...] maria RESERVAR id="2" → OK
 ```
-
-A seta diz o sentido: `→` é chamada que este servidor fez, `←` é requisição
-recebida de um par. Do outro lado, a mesma transação aparece com o voto:
-
-```
-11:26:39.492 [rotafluminense] ← vaijunto POST /transacoes/vaijunto:res-3c590165/preparar L=106 tx=vaijunto:res-3c590165 carimbo=(105,vaijunto) voto=SIM → 200 (7.267 ms)
-11:26:39.500 [rotafluminense] ← vaijunto POST /transacoes/vaijunto:res-3c590165/confirmar L=111 tx=vaijunto:res-3c590165 CONFIRMAR situacao=CONFIRMADO → 200 (2.028 ms)
-```
-
-Repare que `RESERVAR → OK` sai **antes** dos `confirmar`: a decisão já está
-gravada, e os assentos em `PREPARADO` já contam como ocupados. A senha e o
-restante do campo `dados` nunca aparecem (D19). Para desligar o registro, por
-exemplo ao medir, use `--log-operacoes=false` ou, no compose,
-`LOG_OPERACOES=false`.
 
 ## Cenário de demonstração
 
-A semente das três empresas (`PROJETO_P2.md`, seção 12.2) é montada para que
-**Salvador → Petrópolis em 05/11/2026** devolva exatamente um itinerário, com
-uma perna em cada empresa:
-
-| Perna | Carona | Motorista | Trecho |
-|---|---|---|---|
-| 1 | `vaijunto:car-1` | joao | Salvador 05:00 → Vitória da Conquista 12:30 |
-| 2 | `rotacapixaba:car-1` | rafael | Vitória da Conquista 14:00 → Cachoeiro de Itapemirim 06:30 (06/11) |
-| 3 | `rotafluminense:car-1` | marcos | Cachoeiro 08:00 → Petrópolis 14:30 |
-
-Total R$ 430,00, duas baldeações, de 05/11 05:00 a 06/11 14:30. A perna de
-fernanda não serve, porque chega ao Rio às 17:15, depois que a carona de marcos
-já passou por lá — é o controle de que o encadeamento é mesmo verificado.
-
-As seis demonstrações que o projeto precisa exercitar estão na seção 12.3 do
-`PROJETO_P2.md`, e o procedimento — máquinas, usuários e ordem — no
-[`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md).
+A semente das três empresas (`PROJETO_P3.md`, seção 12.2, igual ao P2 na
+rota e no preço) foi deslocada para **05 e 06/11/2027** na fase P3-6, porque
+a data original (2026) ficou no passado. **Salvador → Petrópolis** devolve
+exatamente um itinerário, com uma perna em cada empresa — R$ 430,00, duas
+baldeações. O procedimento completo, com os horários ajustados para a data da
+apresentação, está no [`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md).
 
 ## Usuários de teste
 
-Os nomes são únicos **dentro** da empresa: `vaijunto:teste01` e
-`rotacapixaba:teste01` são pessoas diferentes.
+Como no P2, nomes únicos **dentro** da empresa. `rafael` (rotacapixaba) e
+`joao` (vaijunto) compartilham o mesmo CPF fictício, para demonstrar a
+migração de carteira entre empresas (seção 8.1).
 
-| Empresa | Motoristas (senha `1234`) | Passageiros (senha `abcd`) | Carga (senha `teste`) |
-|---|---|---|---|
-| `vaijunto` | joao, carlos, ana | maria, pedro, lucia | teste01 … teste50 |
-| `rotacapixaba` | rafael, beatriz, gustavo | paulo, clara, renata | teste01 … teste50 |
-| `rotafluminense` | marcos, fernanda, roberto | tiago, sofia, julia | teste01 … teste50 |
+| Empresa | Motoristas (senha `1234`) | Passageiros (senha `abcd`) |
+|---|---|---|
+| `vaijunto` | joao, carlos, ana | maria, pedro, lucia |
+| `rotacapixaba` | rafael, beatriz, gustavo | paulo, clara, renata |
+| `rotafluminense` | marcos, fernanda, roberto | tiago, sofia, julia |
 
-As senhas ficam em texto claro em `dados/<empresa>/usuarios.json`, o que é
-deliberado e está registrado como trabalho futuro (`PROJETO_P2.md`, seção 15).
+Nenhum deles tem carteira registrada por padrão: o registro acontece no
+primeiro login, pela interface do próprio cliente.
 
 ## Testes
 
 ```bash
 go build ./... && go vet ./...
-go test -race ./...              # unidade e integração multiempresa
-go test -race -count=20 ./testes # concorrência: TB, TR, TF, TC e T1 a T8
-docker compose up --build
+go test -race ./...               # unidade e integração, modo P2 e com ledger simulado
+go test -race -count=20 ./testes  # concorrência: TB, TR, TF, TC, T1 a T8 e TL1 a TL12
+cd contratos && forge build && forge test -vv
+docker compose up --build         # critério de pronto: reserva paga e concluída pelo CLI
 ```
 
-Os cenários estão na seção 11.3 do `PROJETO_P2.md`: busca federada (TB),
-reserva e disputa (TR), falhas e recuperação (TF1 a TF10), cancelamentos (TC),
-persistência (TP) e o teste de sistema (TS1). Os multiempresa sobem as três
-empresas **no mesmo processo**, com `httptest` ou com a rede em memória da
-seção 5.4, que permite injetar atraso, perda e partição de forma
-determinística.
-
-Duas regras de verificação valem sempre:
-
-- **Concorrência com `-race` e `-count` alto.** Uma corrida que aparece uma vez
-  em vinte execuções é normal; rodar sem `-race` não vale como evidência.
-- **Medição sem `-race`.** O detector multiplica o custo de cada acesso à
-  memória, e o número medido seria o dele.
-
-### Fora da suíte normal
-
-**Simulador de carga** (seção 11.4). Fala só TCP, como os clientes reais, com as
-três empresas ao mesmo tempo:
+Os testes com ledger usam a **cadeia simulada** do go-ethereum
+(`ethclient/simulated`), no mesmo processo — o Besu real fica para os scripts
+de rede, para o teste final e para a demonstração:
 
 ```bash
-docker compose up -d
-go run ./cmd/simulador --cenario=federado --passageiros=20 --duracao=60s
+scripts/teste-rede.sh       # TN-1 a TN-5 contra o Besu real, via Docker
+scripts/demo-pagamento.sh   # TN-5 isolado: fluxo de pagamento sem CLI interativo
 ```
 
-**Verificação de invariantes** contra um consórcio já no ar (seção 11.2). O
-simulador usa o consórcio; este teste o observa — por isso são dois comandos:
-
-```bash
-VAIJUNTO_AUDITORIA=vaijunto=http://localhost:8081,rotacapixaba=http://localhost:8082,rotafluminense=http://localhost:8083 \
-  go test -run TestInvariantesDoAmbiente ./testes
-```
-
-**Teste de sistema** (TS1, seção 11.5). Sobe as três em contêineres, roda carga,
-derruba uma empresa no meio — com `docker kill` numa rodada e com
-`FALHAR_EM=coord-apos-decidir` noutra —, religa e verifica as invariantes:
-
-```bash
-VAIJUNTO_SISTEMA=1 go test -race -run TestSistemaSobCargaEFalhas -v -timeout 20m ./testes
-```
-
-**Medição de desempenho** (seção 11.6), com o registro desligado e `estado/`
-limpo antes de cada cenário:
-
-```bash
-docker compose down && rm -f estado/*/*.wal
-LOG_OPERACOES=false docker compose up -d --force-recreate
-go run ./cmd/simulador --cenario=local    --curva=1,10,50,100 --duracao=5s
-go run ./cmd/simulador --cenario=federado --curva=1,10,50,100 --duracao=5s
-```
-
-Os números já medidos estão na seção 11.6; a terceira configuração — a mesma
-rodada com os servidores em máquinas distintas — é coleta de laboratório, na
-Parte 3 do [`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md).
+Depois de mudar o contrato: `forge build` e `scripts/gerar-bindings.sh` **no
+mesmo bloco de mudanças** — os bindings nunca são editados à mão.
 
 ## Limites conhecidos
 
-Assumidos e documentados, não descobertos em produção:
+Os do P2 continuam valendo (bloqueio residual do 2PC, sem autenticação entre
+servidores, log sem compactação, busca parcial, lista estática de pares —
+`PROJETO_P2.md`, seção 15). Novos do P3:
 
-- **Bloqueio residual do 2PC** (seção 9.6). Se o coordenador cai depois de todos
-  os votos SIM e antes de entregar a decisão, os participantes ficam em dúvida e
-  os assentos daquela transação ficam presos até ele voltar. É o limite
-  conhecido do 2PC, e evitá-lo exigiria hipóteses de sincronia ou replicar o
-  coordenador. Fica restrito àquela transação, e termina na volta.
-- **Sem autenticação entre servidores.** Quem alcança a porta 8080 de uma
-  empresa pode se dizer outra. A verificação de papéis (seção 1.2 da API) impede
-  que um par mal configurado mexa em transação que não é dele, mas não substitui
-  autenticação (seção 15).
-- **O log cresce indefinidamente.** Não há compactação por snapshot, então o
-  boot fica mais lento com o tempo, e duas medições só são comparáveis com
-  `estado/` no mesmo ponto de partida.
-- **Busca parcial.** Um par fora do ar não é erro: a busca volta sem as caronas
-  dele, avisando quais empresas não responderam (D26, D30).
-- **A entrada e a saída de empresas do consórcio é estática** (D20): mudar a
-  lista é reiniciar os servidores.
+- **Relógios do laboratório precisam de NTP.** O Besu rejeita um bloco cujo
+  tempo esteja mais de 1 s adiantado em relação ao validador que o recebe
+  (seção 9.4) — bem mais estreito que a tolerância do P2 entre clientes TCP.
+- **Consulta de eventos num nó de vida longa.** O `vjauditor` lê eventos desde
+  o bloco 0; um nó Besu que já acumulou muitos blocos pode recusar a consulta
+  com "Requested range exceeds maximum RPC range limit" (limite padrão do
+  próprio Besu). Não afeta a demonstração (rede nova, poucos blocos); um
+  ambiente de longa duração precisaria paginar a consulta ou configurar
+  `--rpc-max-logs-range`.
+- **Entrada e saída de validadores é estática** (D44, como a lista de pares do
+  P2 — D20): mudar a lista de 4 é reconfigurar a rede, não uma operação do
+  contrato.
+- **Reentrada de empresa no consórcio** não foi testada: o construtor do
+  contrato recebe a lista de empresas uma única vez, na implantação.
 
 ## Estrutura do repositório
 
 ```
-cmd/servidor           liga as peças: flags, semente, replay, portas TCP e HTTP
+cmd/servidor           liga as peças: flags, semente, replay, ledger, portas TCP e HTTP
 cmd/motorista          CLI do motorista
 cmd/passageiro         CLI do passageiro
-cmd/simulador          gerador de carga sem interface (seção 11.4)
-internal/protocolo     protocolo TCP: envelope, enquadramento, códigos
+cmd/simulador          gerador de carga sem interface
+cmd/vjimplantar        implanta o contrato Consorcio (serviço "implantar" do compose)
+cmd/vjauditor          auditor independente, só leitura (+ concluir, D51)
+cmd/vjdemopagamento    TN-5: fluxo de pagamento contra o Besu real, sem CLI interativo
+internal/protocolo     protocolo TCP: envelope, enquadramento, códigos (v3)
 internal/servidor      pilha TCP, sessão, roteador, tradução de erros
 internal/federacao     handlers REST, cliente HTTP dos pares, busca federada, rede em memória
-internal/transacao     2PC, Lamport, wait-die, terminação, recuperação, outbox
+internal/transacao     2PC, Lamport, wait-die, terminação, recuperação, outbox, ledger
 internal/dominio       regras, estado, mutex, assentos em espera, catálogo de cidades
 internal/persistencia  log em arquivo, com fsync
-internal/cliente       conexão e terminal reaproveitados pelos dois CLIs
+internal/cliente       conexão, terminal e carteira (keystore) reaproveitados pelos dois CLIs
+internal/carteira      hash único das mensagens assinadas (Go), espelhado no contrato (regra 11)
+internal/ledger        única porta para o nó Besu (regra 12); bindings gerados em contrato/
 internal/simulador     carga de passageiros por TCP: cenário, sessões, métricas e CSV
+contratos/             contrato Consorcio (Foundry): src/, test/, script/
 testes/                integração multiempresa, concorrência, falhas, carga e sistema
+scripts/                rede-derrubar.sh, rede-religar.sh, rede-altura.sh, adulterar.sh,
+                        teste-rede.sh, demo-pagamento.sh, gerar-bindings.sh, lab-subir.sh
+rede/                   genesis, configuração QBFT, lab.env (IPs do laboratório)
 dados/<empresa>/       usuarios.json e caronas.json de cada empresa
-estado/<empresa>/      logs write-ahead (criado na execução, fora do git)
-resultados/            CSVs das rodadas de carga (criado na execução, fora do git)
+estado/<empresa>/      logs write-ahead e dados do nó Besu local (fora do git)
+.carteiras/             keystores dos clientes de teste (fora do git)
+resultados/             CSVs das rodadas de carga (fora do git)
 ```
 
-Regras de importação que eliminam ciclos por construção:
-
-- `dominio` não importa pacote interno nenhum, nem rede, nem disco. O log entra
-  por uma interface definida no próprio `dominio`, que recebe bytes já
-  serializados.
-- `persistencia` não importa nada interno: só grava e lê linhas.
-- `transacao` importa `dominio`; a rede entra por uma interface que ele próprio
-  declara.
-- `federacao` importa `transacao` e `dominio`, e implementa essa interface.
-- `servidor` importa `federacao`, `transacao`, `dominio` e `protocolo`.
-- `simulador` importa só `protocolo` e `dominio`: ele é um cliente.
-
-Os erros de domínio são sentinelas tipados, e há **duas** tabelas de tradução,
-uma por borda: `internal/servidor` para os códigos do `PROTOCOL.md` e
-`internal/federacao` para os status e motivos do `API_CONSORCIO.md`. Um teste
-por tabela percorre todos os sentinelas exportados e exige entrada para cada um.
+Regras de importação que eliminam ciclos por construção (como no P2, mais a
+regra 12): `dominio` não importa rede, disco nem ledger (regra 8);
+`transacao` importa `dominio` e `ledger` por uma interface que ele próprio
+declara (`transacao.Ledger`); só `internal/ledger` importa o cliente Besu.
