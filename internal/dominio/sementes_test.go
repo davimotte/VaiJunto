@@ -126,7 +126,9 @@ func TestSementes_CidadesNoCatalogoEInvarianteI6(t *testing.T) {
 }
 
 // TestSementes_DatasFusoEPrecos confere o que a seção 12.2 fixa: tudo em 05 e
-// 06/11/2026, com deslocamento -03:00 explícito, e os preços em centavos.
+// 06/11/2027, com deslocamento -03:00 explícito, e os preços em centavos.
+// A semente foi deslocada de 2026 para 2027 na fase P3-6 porque 05/11/2026
+// ficou no passado; ver seção 14 do PROJETO_P3.md.
 func TestSementes_DatasFusoEPrecos(t *testing.T) {
 	precos := map[string][]int{
 		"vaijunto:car-1":       {2500, 7000},
@@ -141,7 +143,7 @@ func TestSementes_DatasFusoEPrecos(t *testing.T) {
 		"rotacapixaba:car-1": 3, "rotacapixaba:car-2": 1,
 		"rotafluminense:car-1": 2, "rotafluminense:car-2": 1,
 	}
-	inicio := time.Date(2026, 11, 5, 0, 0, 0, 0, time.FixedZone("-03", -3*3600))
+	inicio := time.Date(2027, 11, 5, 0, 0, 0, 0, time.FixedZone("-03", -3*3600))
 	fim := inicio.Add(48 * time.Hour)
 
 	for _, emp := range empresasDoConsorcio {
@@ -161,7 +163,7 @@ func TestSementes_DatasFusoEPrecos(t *testing.T) {
 					t.Errorf("%s: horário %s sem deslocamento -03:00", id, h)
 				}
 				if h.Before(inicio) || !h.Before(fim) {
-					t.Errorf("%s: horário %s fora de 05 e 06/11/2026", id, h)
+					t.Errorf("%s: horário %s fora de 05 e 06/11/2027", id, h)
 				}
 			}
 		}

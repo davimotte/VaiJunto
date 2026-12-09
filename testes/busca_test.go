@@ -290,14 +290,14 @@ func TestTB1ControlesNegativosNaoAparecemVindoDeOutraEmpresa(t *testing.T) {
 	}
 }
 
-// A semente da demonstração: Salvador → Petrópolis em 05/11/2026 devolve
+// A semente da demonstração: Salvador → Petrópolis em 05/11/2027 devolve
 // exatamente o itinerário da seção 12.2, com uma perna em cada empresa.
 //
 // É o cenário D-1 da seção 12.3, e o critério de pronto da fase.
 func TestBuscaDaSementeSalvadorPetropolis(t *testing.T) {
 	consorcio := subirConsorcioDeBusca(t, sementesDasTresEmpresas(t), nil)
 
-	resposta := buscar(t, consorcio["vaijunto"].endereco, "Salvador", "Petrópolis", "2026-11-05")
+	resposta := buscar(t, consorcio["vaijunto"].endereco, "Salvador", "Petrópolis", "2027-11-05")
 
 	if resposta.Parcial {
 		t.Fatalf("resultado parcial com as três empresas no ar; indisponíveis: %v", resposta.EmpresasIndisponiveis)
@@ -319,8 +319,8 @@ func TestBuscaDaSementeSalvadorPetropolis(t *testing.T) {
 	}
 
 	fuso := dominio.FusoDasCidades()
-	querPartida := time.Date(2026, 11, 5, 5, 0, 0, 0, fuso)
-	querChegada := time.Date(2026, 11, 6, 14, 30, 0, 0, fuso)
+	querPartida := time.Date(2027, 11, 5, 5, 0, 0, 0, fuso)
+	querChegada := time.Date(2027, 11, 6, 14, 30, 0, 0, fuso)
 	if !it.Partida.Equal(querPartida) {
 		t.Errorf("partida = %s, want %s", it.Partida, querPartida)
 	}
@@ -356,7 +356,7 @@ func TestTB2BuscaComParForaDoArVoltaParcialDentroDoPrazo(t *testing.T) {
 	// Salvador → Jequié não depende da rotacapixaba: é vaijunto:car-1 até Feira
 	// mais vaijunto:car-2. A busca precisa continuar entregando o que não
 	// dependia da empresa que caiu.
-	resposta := buscar(t, consorcio["vaijunto"].endereco, "Salvador", "Jequié", "2026-11-05")
+	resposta := buscar(t, consorcio["vaijunto"].endereco, "Salvador", "Jequié", "2027-11-05")
 	decorrido := time.Since(inicio)
 
 	if !resposta.Parcial {
@@ -390,7 +390,7 @@ func TestTB2BuscaComParForaDoArVoltaParcialDentroDoPrazo(t *testing.T) {
 func TestBuscaNaoEhParcialComTodasNoAr(t *testing.T) {
 	consorcio := subirConsorcioDeBusca(t, sementesDasTresEmpresas(t), nil)
 
-	resposta := buscar(t, consorcio["vaijunto"].endereco, "Salvador", "Jequié", "2026-11-05")
+	resposta := buscar(t, consorcio["vaijunto"].endereco, "Salvador", "Jequié", "2027-11-05")
 
 	if resposta.Parcial || len(resposta.EmpresasIndisponiveis) != 0 {
 		t.Errorf("parcial = %t, indisponíveis = %v, want false e vazia", resposta.Parcial, resposta.EmpresasIndisponiveis)
@@ -563,7 +563,7 @@ func TestBuscaInvalidaNaoConsultaPares(t *testing.T) {
 			c := conectar(t, endereco)
 			c.entrar("maria", "abcd")
 			c.exigirErro(protocolo.TipoBuscarItinerarios, protocolo.BuscarItinerariosRequisicao{
-				Origem: caso.origem, Destino: caso.destino, Data: "2026-11-05",
+				Origem: caso.origem, Destino: caso.destino, Data: "2027-11-05",
 			}, caso.codigo)
 		})
 	}

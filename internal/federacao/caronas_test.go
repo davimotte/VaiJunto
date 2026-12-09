@@ -15,9 +15,9 @@ import (
 // Nunca time.Local: o pacote roda com TZ indefinido, como no contêiner Alpine.
 func fuso() *time.Location { return dominio.FusoDasCidades() }
 
-// instante monta um instante do cenário da semente (05 ou 06/11/2026).
+// instante monta um instante do cenário da semente (05 ou 06/11/2027).
 func instante(dia, hora, minuto int) time.Time {
-	return time.Date(2026, 11, dia, hora, minuto, 0, 0, fuso())
+	return time.Date(2027, 11, dia, hora, minuto, 0, 0, fuso())
 }
 
 // parComUmaCarona devolve o estado de um par com uma única carona publicada,
@@ -29,7 +29,7 @@ func parComUmaCarona(t *testing.T, empresa string) *dominio.Estado {
 	usuarios := `[{"usuario":"rafael","senha":"1234","nome":"Rafael Mendonça Pires","perfil":"MOTORISTA"}]`
 	caronas := `[{"id":"` + empresa + `:car-1","motorista":"rafael",
 		"rota":["Vitória da Conquista","Vitória","Cachoeiro de Itapemirim"],
-		"horarios":["2026-11-05T14:00:00-03:00","2026-11-06T04:00:00-03:00","2026-11-06T06:30:00-03:00"],
+		"horarios":["2027-11-05T14:00:00-03:00","2027-11-06T04:00:00-03:00","2027-11-06T06:30:00-03:00"],
 		"assentos":3,"precos_centavos":[18000,3500]}]`
 
 	estado, err := dominio.CarregarEstado(empresa, []byte(usuarios), []byte(caronas))
@@ -52,7 +52,7 @@ func TestCaronas_FormaDaResposta(t *testing.T) {
 	cfg := configDeTeste()
 	cfg.Estado = parComUmaCarona(t, "vaijunto")
 
-	rec := pedirCaronas(cfg, "desde=2026-11-05T00:00:00-03:00&ate=2026-11-07T00:00:00-03:00")
+	rec := pedirCaronas(cfg, "desde=2027-11-05T00:00:00-03:00&ate=2027-11-07T00:00:00-03:00")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -111,19 +111,19 @@ func TestCaronas_AlgumaParadaNaJanela(t *testing.T) {
 		motivo string
 	}{
 		{
-			"janela só do segundo dia", "desde=2026-11-06T00:00:00-03:00&ate=2026-11-06T12:00:00-03:00", 1,
+			"janela só do segundo dia", "desde=2027-11-06T00:00:00-03:00&ate=2027-11-06T12:00:00-03:00", 1,
 			"a carona parte em 05/11, mas tem duas paradas em 06/11",
 		},
 		{
-			"janela antes da primeira parada", "desde=2026-11-04T00:00:00-03:00&ate=2026-11-05T00:00:00-03:00", 0,
+			"janela antes da primeira parada", "desde=2027-11-04T00:00:00-03:00&ate=2027-11-05T00:00:00-03:00", 0,
 			"nenhuma parada cai antes de 05/11",
 		},
 		{
-			"ate é exclusivo", "desde=2026-11-04T00:00:00-03:00&ate=2026-11-05T14:00:00-03:00", 0,
+			"ate é exclusivo", "desde=2027-11-04T00:00:00-03:00&ate=2027-11-05T14:00:00-03:00", 0,
 			"a partida às 14:00 não pertence a [.., 14:00)",
 		},
 		{
-			"desde é inclusivo", "desde=2026-11-05T14:00:00-03:00&ate=2026-11-05T15:00:00-03:00", 1,
+			"desde é inclusivo", "desde=2027-11-05T14:00:00-03:00&ate=2027-11-05T15:00:00-03:00", 1,
 			"a partida às 14:00 pertence a [14:00, ..)",
 		},
 	}
@@ -150,13 +150,13 @@ func TestCaronas_CanceladaNaoSai(t *testing.T) {
 	estado := parComUmaCarona(t, "vaijunto")
 	cfg.Estado = estado
 
-	// O cancelamento usa o relógio real, e a carona é de 2026: o prazo da D14
+	// O cancelamento usa o relógio real, e a carona é de 2027: o prazo da D14
 	// está cumprido enquanto a data do cenário não passar.
 	if _, _, err := estado.CancelarCarona("vaijunto:car-1", "rafael", time.Now().In(fuso())); err != nil {
 		t.Fatalf("CancelarCarona: %v", err)
 	}
 
-	rec := pedirCaronas(cfg, "desde=2026-11-05T00:00:00-03:00&ate=2026-11-07T00:00:00-03:00")
+	rec := pedirCaronas(cfg, "desde=2027-11-05T00:00:00-03:00&ate=2027-11-07T00:00:00-03:00")
 	var resposta RespostaCaronas
 	if err := json.Unmarshal(rec.Body.Bytes(), &resposta); err != nil {
 		t.Fatalf("decodificar: %v", err)
@@ -173,14 +173,14 @@ func TestCaronas_ParametroInvalido(t *testing.T) {
 	cfg.Estado = parComUmaCarona(t, "vaijunto")
 
 	casos := map[string]string{
-		"sem desde":            "ate=2026-11-07T00:00:00-03:00",
-		"sem ate":              "desde=2026-11-05T00:00:00-03:00",
+		"sem desde":            "ate=2027-11-07T00:00:00-03:00",
+		"sem ate":              "desde=2027-11-05T00:00:00-03:00",
 		"sem nenhum":           "",
-		"desde malformado":     "desde=2026-11-05&ate=2026-11-07T00:00:00-03:00",
-		"ate malformado":       "desde=2026-11-05T00:00:00-03:00&ate=ontem",
-		"desde igual a ate":    "desde=2026-11-05T00:00:00-03:00&ate=2026-11-05T00:00:00-03:00",
-		"desde depois de ate":  "desde=2026-11-07T00:00:00-03:00&ate=2026-11-05T00:00:00-03:00",
-		"janela acima do teto": "desde=2026-11-05T00:00:00-03:00&ate=2026-11-08T00:00:01-03:00",
+		"desde malformado":     "desde=2027-11-05&ate=2027-11-07T00:00:00-03:00",
+		"ate malformado":       "desde=2027-11-05T00:00:00-03:00&ate=ontem",
+		"desde igual a ate":    "desde=2027-11-05T00:00:00-03:00&ate=2027-11-05T00:00:00-03:00",
+		"desde depois de ate":  "desde=2027-11-07T00:00:00-03:00&ate=2027-11-05T00:00:00-03:00",
+		"janela acima do teto": "desde=2027-11-05T00:00:00-03:00&ate=2027-11-08T00:00:01-03:00",
 	}
 	for nome, query := range casos {
 		t.Run(nome, func(t *testing.T) {

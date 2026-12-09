@@ -40,9 +40,9 @@ func caronasEncadeadas(assentosPorEmpresa map[string]int) map[string][]byte {
 		chegada       string
 		precoCentavos int
 	}{
-		{"vaijunto", "Salvador", "Feira de Santana", "2026-11-05T06:00:00-03:00", "2026-11-05T08:00:00-03:00", 2000},
-		{"rotacapixaba", "Feira de Santana", "Jequié", "2026-11-05T09:00:00-03:00", "2026-11-05T11:00:00-03:00", 3000},
-		{"rotafluminense", "Jequié", "Vitória da Conquista", "2026-11-05T12:00:00-03:00", "2026-11-05T14:00:00-03:00", 4000},
+		{"vaijunto", "Salvador", "Feira de Santana", "2027-11-05T06:00:00-03:00", "2027-11-05T08:00:00-03:00", 2000},
+		{"rotacapixaba", "Feira de Santana", "Jequié", "2027-11-05T09:00:00-03:00", "2027-11-05T11:00:00-03:00", 3000},
+		{"rotafluminense", "Jequié", "Vitória da Conquista", "2027-11-05T12:00:00-03:00", "2027-11-05T14:00:00-03:00", 4000},
 	}
 
 	caronas := make(map[string][]byte, len(saltos))
