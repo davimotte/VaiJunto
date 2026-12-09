@@ -30,5 +30,9 @@ ANALISE.md
 # Logs write-ahead das empresas (D22): estado de execucao, nao codigo
 /estado/
 
+# Carteiras dos clientes Docker (secao 8.1 do PROJETO_P3.md): nasce com dono
+# root (os clientes correm sem --user), por isso o nome comecado por ".".
+/.carteiras/
+
 barema.md
 ESTUDO_ARGUICAO.md

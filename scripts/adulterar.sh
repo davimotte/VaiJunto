@@ -18,7 +18,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 echo "== parando besu-$nome =="
-docker compose -f docker-compose.ledger.yml stop "besu-$nome"
+docker compose -f docker-compose.yml stop "besu-$nome"
 
 echo "== exportando a cadeia de besu-$nome =="
 docker run --rm -u "$(id -u):$(id -g)" \
@@ -56,7 +56,7 @@ docker run --rm -u "$(id -u):$(id -g)" \
   || echo "(a importacao falhou ou recusou blocos: ver secao 9.3 do PROJETO_P3.md)"
 
 echo "== religando besu-$nome com a historia adulterada =="
-docker compose -f docker-compose.ledger.yml start "besu-$nome"
+docker compose -f docker-compose.yml start "besu-$nome"
 
 echo "== pronto. O diretorio original ficou em $dados_antigo. =="
 echo "== Confira com scripts/rede-altura.sh: $nome deve divergir dos outros 3. =="

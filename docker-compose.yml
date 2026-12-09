@@ -1,7 +1,12 @@
-# Ambiente de desenvolvimento em uma unica maquina: as tres empresas do
-# consorcio lado a lado (PROJETO_P2.md, secoes 13.3 e 12.1).
-# No laboratorio NAO use este arquivo: rode `docker run` em cada maquina,
-# conforme a secao 13.2 do PROJETO_P2.md.
+# Ambiente de desenvolvimento em uma unica maquina: os 4 validadores Besu
+# (D43, D44), o contrato implantado uma vez, as tres empresas do consorcio
+# com --ledger ligado, e os clientes no perfil "clientes" (PROJETO_P3.md,
+# secao 13.4). Substitui o docker-compose.ledger.yml da fase P3-0, que foi
+# removido por ficar redundante com este arquivo.
+#
+# No laboratorio NAO use este arquivo: cada maquina roda `docker run` com
+# scripts/lab-subir.sh, conforme a secao 13.5 do PROJETO_P3.md e o
+# ROTEIRO_DEMONSTRACAO.md.
 #
 # Cada empresa monta SOMENTE o seu diretorio de dados e o seu diretorio de
 # estado, e nenhum volume e compartilhado entre empresas (RD07, RD11). Dentro
@@ -9,7 +14,9 @@
 # distingue pelas portas 9001 a 9003 e 8081 a 8083 (secao 13.3).
 #
 # Entre conteineres, os pares se encontram pelo nome do servico
-# (http://rotacapixaba:8080) e usam a porta 8080 interna, nao a publicada.
+# (http://rotacapixaba:8080) e usam a porta 8080 interna, nao a publicada. O
+# mesmo vale para o ledger: os servidores falam com os nos Besu por
+# http://besu-<nome>:8545, interno ao compose.
 #
 # LOG_OPERACOES desliga o registro de operacoes (D19) nas tres empresas ao
 # mesmo tempo, e so e usada para medir:
@@ -25,6 +32,16 @@
 # contadores das tres empresas com um curl. Em producao a flag fica desligada:
 # a auditoria mostra tambem as participacoes, que nenhum par tem o direito de
 # ver (D32).
+#
+# 0xee79fDA6Ce0a258E5EB3fc163F5Da40a0244dF8f, usado abaixo em --contrato, e o
+# endereco do contrato Consorcio, fixo porque e deterministico: a chave do
+# implantador (rede/contas/implantador/key) e sempre a mesma nesta genesis, a
+# primeira transacao dela tem nonce 0, e crypto.CreateAddress dos dois so
+# depende disso (secao 13.2 do PROJETO_P3.md). O servico "implantar" abaixo
+# faz a implantacao de verdade (e a prova viva, idempotente); os servidores
+# so precisam do endereco para montar o cliente do ledger, e por isso ele
+# esta fixado em cada --contrato em vez de lido de um arquivo compartilhado
+# (o YAML nao permite interpolar um ancora dentro de uma string de lista).
 
 x-servidor: &servidor
   build:
@@ -37,8 +54,110 @@ x-servidor: &servidor
   user: "${UID:-1000}:${GID:-1000}"
   environment:
     TZ: America/Bahia
+  # O cliente do ledger (D47, D54) tenta cada no uma unica vez na subida (sem
+  # retentativa interna); on-failure cobre a corrida entre o Besu abrir a
+  # porta 8545 e o healthcheck abaixo confirmar isso. Cada servico redefine
+  # "volumes" por completo (a chave de merge do YAML nao soma listas), com o
+  # seu diretorio de dados e estado mais ./rede/contas:/contas:ro.
+
+# A imagem do Besu nao tem curl nem wget, so bash (secao 13.1): o healthcheck
+# abre e fecha uma conexao TCP na porta RPC para saber que ela ja aceita
+# conexoes, sem depender de um cliente HTTP dentro da imagem.
+x-besu: &besu
+  image: hyperledger/besu:26.11.3
+  command:
+    - --genesis-file=/config/genesis.json
+    - --data-path=/dados
+    - --node-private-key-file=/config/key
+    - --min-gas-price=0
+    - --p2p-host=0.0.0.0
+    - --p2p-port=30303
+    - --Xdns-enabled=true
+    - --Xdns-update-enabled=true
+    - --rpc-http-enabled=true
+    - --rpc-http-host=0.0.0.0
+    - --rpc-http-port=8545
+    - --rpc-http-api=ETH,NET,QBFT,ADMIN,WEB3,TXPOOL
+    - --rpc-http-cors-origins=*
+    - --host-allowlist=*
+    - --logging=INFO
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8545"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+    start_period: 5s
 
 services:
+  besu-vaijunto:
+    <<: *besu
+    container_name: besu-vaijunto
+    volumes:
+      - ./rede/genesis.json:/config/genesis.json:ro
+      - ./rede/nos/vaijunto/key:/config/key:ro
+      - ./estado/besu-vaijunto:/dados
+      - ./rede/nos/vaijunto/static-nodes.json:/dados/static-nodes.json:ro
+    ports:
+      - "18545:8545"
+
+  besu-rotacapixaba:
+    <<: *besu
+    container_name: besu-rotacapixaba
+    volumes:
+      - ./rede/genesis.json:/config/genesis.json:ro
+      - ./rede/nos/rotacapixaba/key:/config/key:ro
+      - ./estado/besu-rotacapixaba:/dados
+      - ./rede/nos/rotacapixaba/static-nodes.json:/dados/static-nodes.json:ro
+    ports:
+      - "18546:8545"
+
+  besu-rotafluminense:
+    <<: *besu
+    container_name: besu-rotafluminense
+    volumes:
+      - ./rede/genesis.json:/config/genesis.json:ro
+      - ./rede/nos/rotafluminense/key:/config/key:ro
+      - ./estado/besu-rotafluminense:/dados
+      - ./rede/nos/rotafluminense/static-nodes.json:/dados/static-nodes.json:ro
+    ports:
+      - "18547:8545"
+
+  besu-consorcio:
+    <<: *besu
+    container_name: besu-consorcio
+    volumes:
+      - ./rede/genesis.json:/config/genesis.json:ro
+      - ./rede/nos/consorcio/key:/config/key:ro
+      - ./estado/besu-consorcio:/dados
+      - ./rede/nos/consorcio/static-nodes.json:/dados/static-nodes.json:ro
+    ports:
+      - "18548:8545"
+
+  # Implanta o contrato Consorcio uma vez (idempotente: se o endereco ja tem
+  # codigo, so confere e sai). Roda e termina; os tres servidores esperam o
+  # fim dele (service_completed_successfully) antes de subir, porque nenhum
+  # deles faz sentido sem o contrato no ar.
+  implantar:
+    build:
+      context: .
+      dockerfile: Dockerfile.cliente
+    entrypoint: ["/bin/vjimplantar"]
+    command:
+      - "--ledger=http://besu-vaijunto:8545,http://besu-rotacapixaba:8545,http://besu-rotafluminense:8545,http://besu-consorcio:8545"
+      - "--contas=/contas"
+    volumes:
+      - ./rede/contas:/contas:ro
+    depends_on:
+      besu-vaijunto:
+        condition: service_healthy
+      besu-rotacapixaba:
+        condition: service_healthy
+      besu-rotafluminense:
+        condition: service_healthy
+      besu-consorcio:
+        condition: service_healthy
+    restart: "no"
+
   vaijunto:
     <<: *servidor
     # O merge do <<: *servidor substitui o bloco environment inteiro, por isso o
@@ -62,12 +181,23 @@ services:
       - "--pares=rotacapixaba=http://rotacapixaba:8080,rotafluminense=http://rotafluminense:8080"
       - "--log-operacoes=${LOG_OPERACOES:-true}"
       - "--auditoria"
+      - "--ledger=http://besu-vaijunto:8545,http://besu-consorcio:8545"
+      - "--contrato=0xee79fDA6Ce0a258E5EB3fc163F5Da40a0244dF8f"
+      - "--chave-empresa=/contas/vaijunto/key"
     ports:
       - "9001:9000"
       - "8081:8080"
     volumes:
       - ./dados/vaijunto:/dados:ro
       - ./estado/vaijunto:/estado
+      - ./rede/contas:/contas:ro
+    depends_on:
+      besu-vaijunto:
+        condition: service_healthy
+      besu-consorcio:
+        condition: service_healthy
+      implantar:
+        condition: service_completed_successfully
 
   rotacapixaba:
     <<: *servidor
@@ -80,12 +210,23 @@ services:
       - "--pares=vaijunto=http://vaijunto:8080,rotafluminense=http://rotafluminense:8080"
       - "--log-operacoes=${LOG_OPERACOES:-true}"
       - "--auditoria"
+      - "--ledger=http://besu-rotacapixaba:8545,http://besu-consorcio:8545"
+      - "--contrato=0xee79fDA6Ce0a258E5EB3fc163F5Da40a0244dF8f"
+      - "--chave-empresa=/contas/rotacapixaba/key"
     ports:
       - "9002:9000"
       - "8082:8080"
     volumes:
       - ./dados/rotacapixaba:/dados:ro
       - ./estado/rotacapixaba:/estado
+      - ./rede/contas:/contas:ro
+    depends_on:
+      besu-rotacapixaba:
+        condition: service_healthy
+      besu-consorcio:
+        condition: service_healthy
+      implantar:
+        condition: service_completed_successfully
 
   rotafluminense:
     <<: *servidor
@@ -98,22 +239,39 @@ services:
       - "--pares=vaijunto=http://vaijunto:8080,rotacapixaba=http://rotacapixaba:8080"
       - "--log-operacoes=${LOG_OPERACOES:-true}"
       - "--auditoria"
+      - "--ledger=http://besu-rotafluminense:8545,http://besu-consorcio:8545"
+      - "--contrato=0xee79fDA6Ce0a258E5EB3fc163F5Da40a0244dF8f"
+      - "--chave-empresa=/contas/rotafluminense/key"
     ports:
       - "9003:9000"
       - "8083:8080"
     volumes:
       - ./dados/rotafluminense:/dados:ro
       - ./estado/rotafluminense:/estado
+      - ./rede/contas:/contas:ro
+    depends_on:
+      besu-rotafluminense:
+        condition: service_healthy
+      besu-consorcio:
+        condition: service_healthy
+      implantar:
+        condition: service_completed_successfully
 
   # Os clientes ficam no perfil "clientes" para que `docker compose up` suba so
-  # as empresas. Uso (escolha a empresa pelo servico de destino):
-  #   docker compose run --rm -e VAIJUNTO_SERVIDOR=rotacapixaba:9000 passageiro
+  # as empresas e a rede do ledger. Uso (escolha a empresa pelo servico de
+  # destino e pela flag --empresa, obrigatoria com ledger ligado — secao 8.1
+  # do PROJETO_P3.md):
+  #   docker compose run --rm -e VAIJUNTO_SERVIDOR=rotacapixaba:9000 passageiro --empresa=rotacapixaba
   # O volume em /root/.vaijunto (os clientes correm como root, sem --user) e
   # a carteira da secao 8.1 do PROJETO_P3.md: sem ele, cada
   # `docker compose run --rm passageiro` nasceria sem a chave de novo, e o
   # endereco mudaria toda hora. Uma pasta por empresa, porque joao (vaijunto)
   # e rafael (rotacapixaba) sao o mesmo CPF de demonstracao com carteiras
-  # diferentes neste host.
+  # diferentes neste host. ./.carteiras, com ponto: o diretorio nasce com dono
+  # root (o cliente roda como root), e um nome comecado por "." faz "go build
+  # ./..." e "go vet ./..." pularem-no mesmo sem precisarem ler seu conteudo
+  # — sem o ponto, um "go build ./..." na raiz do repo falha com
+  # "permission denied" depois do primeiro cliente rodado.
   passageiro:
     profiles: ["clientes"]
     build:
@@ -122,8 +280,10 @@ services:
     entrypoint: ["/bin/passageiro"]
     environment:
       VAIJUNTO_SERVIDOR: vaijunto:9000
+    command:
+      - "--empresa=vaijunto"
     volumes:
-      - ./carteiras:/root/.vaijunto
+      - ./.carteiras:/root/.vaijunto
     stdin_open: true
     tty: true
 
@@ -135,10 +295,34 @@ services:
     entrypoint: ["/bin/motorista"]
     environment:
       VAIJUNTO_SERVIDOR: vaijunto:9000
+    command:
+      - "--empresa=vaijunto"
     volumes:
-      - ./carteiras:/root/.vaijunto
+      - ./.carteiras:/root/.vaijunto
     stdin_open: true
     tty: true
+
+  # O auditor independente (D55), tambem no perfil "clientes" por ser sob
+  # demanda: fala so com os nos do ledger, nunca com um servidor de empresa.
+  # As flags fixas vao no entrypoint e o comando (cadeia, saldo <endereco>,
+  # itinerario <txID>, usuario <endereco>, invariantes, concluir <txID>) no
+  # command, que "docker compose run --rm vjauditor <comando>" substitui —
+  # igual ao servico "simulador" abaixo. Uso:
+  #   docker compose run --rm vjauditor cadeia
+  #   docker compose run --rm vjauditor invariantes
+  #   docker compose run --rm vjauditor saldo 0x968032c06907506D2f21697837d012b419D3f66A
+  vjauditor:
+    profiles: ["clientes"]
+    build:
+      context: .
+      dockerfile: Dockerfile.cliente
+    entrypoint:
+      - "/bin/vjauditor"
+      - "--nos=http://besu-vaijunto:8545,http://besu-rotacapixaba:8545,http://besu-rotafluminense:8545,http://besu-consorcio:8545"
+      - "--contrato=0xee79fDA6Ce0a258E5EB3fc163F5Da40a0244dF8f"
+    command: ["cadeia"]
+    volumes:
+      - ./rede/contas:/rede/contas:ro
 
   # O simulador de passageiros (E4, secao 11.4). Fica no mesmo perfil dos
   # clientes para que `docker compose up` suba so as empresas.

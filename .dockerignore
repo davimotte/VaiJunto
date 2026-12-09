@@ -1,0 +1,12 @@
+# Nenhum destes entra na imagem: cada um é montado como volume em tempo de
+# execução (docker-compose.yml, scripts/lab-subir.sh), nunca lido em tempo de
+# build. Incluí-los no contexto só deixa o "docker build" mais lento e, no
+# caso de carteiras/ (escrito como root pelos clientes, sem --user), pode
+# até falhar: o daemon não consegue ler um diretório que o usuário do host
+# não tem permissão de ler.
+/estado/
+/.carteiras/
+/resultados/
+/dados/
+/rede/
+.git/

@@ -9,4 +9,4 @@ if [ $# -ne 1 ]; then
   exit 1
 fi
 
-docker compose -f docker-compose.ledger.yml start "besu-$1"
+docker compose -f docker-compose.yml start "besu-$1"

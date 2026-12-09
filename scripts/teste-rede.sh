@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # TN-1 a TN-5 (PROJETO_P3.md, secao 12.4), em sequencia, sobre a rede do
-# docker-compose.ledger.yml: sobe a rede (se nao estiver no ar), implanta o
+# docker-compose.yml: sobe a rede (se nao estiver no ar), implanta o
 # contrato (idempotente) e corre cada cenario, imprimindo o que fez, o que
 # esperava, e PASSOU ou FALHOU.
 #
@@ -70,8 +70,8 @@ espera_altura_parar() {
 	[ "$final" -eq "$inicial" ]
 }
 
-echo "== subindo a rede (docker-compose.ledger.yml) =="
-docker compose -f docker-compose.ledger.yml up -d
+echo "== subindo a rede (docker-compose.yml) =="
+docker compose -f docker-compose.yml up -d
 sleep 5
 
 echo "== implantando o contrato (idempotente, vjimplantar) =="

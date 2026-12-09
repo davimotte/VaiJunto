@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mostra a altura e o hash do ultimo bloco de cada um dos 4 nos (TN-1,
 # PROJETO_P3.md secao 12.4). Usa as portas publicadas no host pelo
-# docker-compose.ledger.yml.
+# docker-compose.yml.
 set -euo pipefail
 
 declare -A PORTAS=(
