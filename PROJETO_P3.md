@@ -1028,7 +1028,8 @@ Quatro máquinas. Nas três de empresa: `docker run` do Besu e `docker run` do
 servidor (como no P2), com as portas 30303 (TCP e UDP), 8545, 9000 e 8080
 liberadas. Na quarta, só o Besu e o auditor. O procedimento completo, a
 checagem de relógio (seção 9.4) e os roteiros de queda e adulteração ficam no
-`ROTEIRO_DEMONSTRACAO.md`.
+`ROTEIRO_DEMONSTRACAO_4PC.md` (versão de ensaio em 1 PC só:
+`ROTEIRO_DEMONSTRACAO_1PC.md`).
 
 ---
 

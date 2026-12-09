@@ -88,7 +88,8 @@ retransmite mensagens já assinadas.
 | [`PROJETO_P2.md`](PROJETO_P2.md) | Decisões D20–D42, 2PC, wait-die, WAL, recuperação — vale em tudo que o P3 não altera |
 | [`API_CONSORCIO.md`](API_CONSORCIO.md) | Contrato REST entre os servidores |
 | [`PROTOCOL.md`](PROTOCOL.md) | Contrato TCP entre cliente e o servidor da sua empresa (v3) |
-| [`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md) | Laboratório de 4 máquinas: preparar, demonstrar os 11 itens do barema, lidar com queda e adulteração provocadas |
+| [`ROTEIRO_DEMONSTRACAO_4PC.md`](ROTEIRO_DEMONSTRACAO_4PC.md) | Laboratório de 4 máquinas: preparar, demonstrar os 11 itens do barema, lidar com queda e adulteração provocadas |
+| [`ROTEIRO_DEMONSTRACAO_1PC.md`](ROTEIRO_DEMONSTRACAO_1PC.md) | O mesmo roteiro, para ensaiar sozinho num único PC antes do laboratório |
 | [`PROJETO.md`](PROJETO.md) | **Histórico do P1.** Explica o código herdado, mas tem decisões revogadas |
 
 Em conflito, vale a ordem da tabela.
@@ -282,13 +283,12 @@ inicial porque é assim que o `go build ./...` do host pula o diretório mesmo
 que algum contêiner o crie como `root` — um caminho sem o ponto quebraria o
 build do host nessa condição.
 
-Para recomeçar do zero:
+Para recomeçar do zero (inclusive desfazendo a edição da semente que o
+`ROTEIRO_DEMONSTRACAO_1PC.md`, seção 0.4, faz para calcular a reserva do
+item 5):
 
 ```bash
-docker compose down
-rm -f estado/*/*.wal
-docker run --rm -v "$(pwd)/estado:/e" alpine sh -c 'rm -rf /e/besu-*/* /e/besu-*/.[!.]*' 2>/dev/null || true
-rm -rf .carteiras/*
+scripts/demo-resetar.sh local
 ```
 
 ### Uma empresa só, sem Docker (modo P2, sem ledger)
@@ -332,7 +332,10 @@ scripts/lab-subir.sh consorcio         # na máquina D
 A ordem importa pouco entre as 3 empresas (QBFT tolera isso), mas o
 `vjauditor` da máquina D só funciona depois que os 4 nós já trocaram blocos.
 Os comandos exatos, por máquina, e a ordem recomendada estão no
-[`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md).
+[`ROTEIRO_DEMONSTRACAO_4PC.md`](ROTEIRO_DEMONSTRACAO_4PC.md). Para restaurar
+cada máquina ao ponto de partida antes de um novo ensaio, use
+`scripts/demo-resetar.sh lab <nome>` (seção 0.0 desse roteiro) — como não há
+estado compartilhado entre as 4 máquinas, o reset é local a cada uma.
 
 ## Registro de operações
 
@@ -355,7 +358,9 @@ rota e no preço) foi deslocada para **05 e 06/11/2027** na fase P3-6, porque
 a data original (2026) ficou no passado. **Salvador → Petrópolis** devolve
 exatamente um itinerário, com uma perna em cada empresa — R$ 430,00, duas
 baldeações. O procedimento completo, com os horários ajustados para a data da
-apresentação, está no [`ROTEIRO_DEMONSTRACAO.md`](ROTEIRO_DEMONSTRACAO.md).
+apresentação, está no [`ROTEIRO_DEMONSTRACAO_4PC.md`](ROTEIRO_DEMONSTRACAO_4PC.md)
+(e, para ensaiar antes num único PC, no
+[`ROTEIRO_DEMONSTRACAO_1PC.md`](ROTEIRO_DEMONSTRACAO_1PC.md)).
 
 ## Usuários de teste
 
@@ -438,7 +443,9 @@ internal/simulador     carga de passageiros por TCP: cenário, sessões, métric
 contratos/             contrato Consorcio (Foundry): src/, test/, script/
 testes/                integração multiempresa, concorrência, falhas, carga e sistema
 scripts/                rede-derrubar.sh, rede-religar.sh, rede-altura.sh, adulterar.sh,
-                        teste-rede.sh, demo-pagamento.sh, gerar-bindings.sh, lab-subir.sh
+                        teste-rede.sh, demo-pagamento.sh, gerar-bindings.sh, lab-subir.sh,
+                        lab-derrubar.sh, lab-religar.sh, lab-altura.sh, lab-adulterar.sh,
+                        demo-resetar.sh
 rede/                   genesis, configuração QBFT, lab.env (IPs do laboratório)
 dados/<empresa>/       usuarios.json e caronas.json de cada empresa
 estado/<empresa>/      logs write-ahead e dados do nó Besu local (fora do git)
