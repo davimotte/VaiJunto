@@ -1044,7 +1044,7 @@ Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão nova do Claude C
 | P3-3 | Pagamento e cancelamentos | Seções 6 e 7 no servidor; TL-2 a TL-10 e TL-12 passam | 09/12 manhã | ✅ |
 | P3-4 | Clientes e protocolo v3 | Seção 11; carteira e reputação nos CLIs; TL-11 passa | 09/12 tarde | ✅ |
 | P3-5 | Auditor e testes de rede | Seção 10; TN-1 a TN-5 em scripts | 09/12 fim de tarde | ✅ |
-| P3-6 | Laboratório e documentação | Compose completo, `docker run` por máquina, README pelo barema, roteiro de demonstração | 09/12 noite | ⬜ |
+| P3-6 | Laboratório e documentação | Compose completo, `docker run` por máquina, README pelo barema, roteiro de demonstração | 09/12 noite | ✅ |
 | — | Ensaio | Demonstração completa em 25 min | 10/12 manhã | ⬜ |
 
 **Cortes, nesta ordem, se o tempo apertar:** `motorista_nota` na busca;
@@ -1053,15 +1053,13 @@ Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão nova do Claude C
 explicada). **Nunca cortar:** gasto duplo, pagamento atômico, cancelamento pelo
 contrato, avaliação assinada, auditor, queda e adulteração.
 
-**Pendência da P3-4:** o fluxo dos dois CLIs foi verificado por TL-11 e por um
-teste de fumaça do protocolo inteiro (carteira, créditos, busca, reserva,
-conclusão, avaliação) contra a cadeia simulada (`ethclient/simulated`), com
-`-race -count=20`. **Falta** rodar o mesmo fluxo à mão contra a rede Besu de
-verdade da P3-0 e os 3 servidores locais, com a saída mostrada — adiado para
-o ensaio ou para a P3-6, quando o ambiente de laboratório sobe de qualquer
-forma. Também pela ordem de cortes acima, `motorista_nota` na busca e
-`DENUNCIAR` pelo CLI não foram implementados nesta fase — ficam só no
-contrato e nos testes de contrato.
+**Pendência da P3-4, resolvida na P3-6:** o fluxo dos dois CLIs foi verificado
+à mão contra o `docker-compose.yml` único (4 nós Besu reais, contrato
+implantado, 3 servidores com `--ledger`) — carteira, créditos, busca,
+reserva de 3 pernas, conclusão automática e os 3 pagamentos, com saída
+mostrada (seção 19). Pela ordem de cortes acima, `motorista_nota` na busca e
+`DENUNCIAR` pelo CLI continuam fora — ficam só no contrato e nos testes de
+contrato.
 
 ---
 
@@ -1263,3 +1261,93 @@ As mesmas duas falhas pré-existentes da seção 17 (`TestCaronas_CanceladaNaoSa
 `TestTF8_EmpresaCaiAposRegistrarAviso`) continuam, pelo mesmo motivo (datas
 fixas nos fixtures do P2 que já ficaram no passado). Nenhum arquivo delas foi
 tocado nesta fase.
+
+---
+
+## 19. Resultado da fase P3-6
+
+`docker-compose.yml` passou a ser o único compose de desenvolvimento: 4 nós
+Besu, o serviço `implantar` (idempotente, endereço do contrato fixo por
+`nonce` 0 do implantador) e as três empresas já com `--ledger` e
+`--contrato`. `docker-compose.ledger.yml` foi removido — a unificação
+prevista na seção 13.4 não deixou nada para ele cobrir. `scripts/lab-subir.sh`
+e `rede/lab.env` cobrem a seção 13.5: cada máquina do laboratório sobe o seu
+nó Besu, implanta o contrato (se ainda não implantado) e sobe o servidor (ou,
+na máquina do consórcio, só o Besu) com um `docker run` só, resolvendo os
+nomes `besu-<empresa>` do `static-nodes.json` para os IPs reais por
+`--add-host`.
+
+O critério de pronto foi cumprido de ponta a ponta, à mão, contra o
+`docker-compose.yml` do zero (`estado/` limpo): carteira criada e registrada
+para os três motoristas da semente, créditos emitidos, busca
+Salvador → Petrópolis, reserva assinada (`BLOQUEAR` no ledger antes da
+votação do 2PC), conclusão automática pelo `--intervalo-conclusao` e os 3
+pagamentos no mesmo bloco, confirmados pelo `vjauditor`.
+
+`scripts/lab-subir.sh vaijunto` foi rodado de verdade nesta máquina, com as
+4 variáveis de `rede/lab.env` apontando para o IP real dela (não
+`127.0.0.1`: um contêiner não alcança a loopback do host por esse endereço,
+só pelo IP de rede). O nó Besu sobe, a espera da porta 8545 funciona, e o
+`vjimplantar` conecta e envia a transação de implantação — mas o recibo
+nunca chega, porque com um só dos "4" validadores de fato no ar, o QBFT
+nunca fecha o quórum de 3. Isso **confirma o comando**, não um defeito: uma
+simulação de 4 máquinas inteira em uma só exigiria 4 processos Besu
+publicando a mesma porta 8545 em interfaces distintas, o que o script não
+faz (nem deveria — ele é para 4 máquinas reais, uma porta por interface
+física). A implantação e o fluxo completo **com quórum real** já estavam
+comprovados pelo `docker-compose.yml` (mesmas flags, para os 4 nós), que é
+o que o critério de pronto exigiu. Um bug real apareceu nesse teste e foi
+corrigido: a imagem `vaijunto-cliente` usada estava desatualizada (sem
+`/bin/vjimplantar`, de uma `docker build` anterior à fase P3-2) —
+reforça, no `README.md` e no `ROTEIRO_DEMONSTRACAO.md`, a necessidade de
+reconstruir as imagens antes de qualquer sessão de laboratório.
+
+### A bomba-relógio da semente, desarmada
+
+As duas falhas pré-existentes citadas nas seções 17 e 18
+(`TestCaronas_CanceladaNaoSai`, `TestTF8_EmpresaCaiAposRegistrarAviso`) eram
+a mesma causa, antecipada desde o P2: datas fixas de teste que ficaram no
+passado. Nesta fase, a semente das três empresas (`dados/*/caronas.json`) e
+os fixtures que a validam ou a espelham
+(`internal/dominio/sementes_test.go`, `internal/federacao/caronas_test.go`,
+`testes/busca_test.go`, `testes/coordenador_test.go`) foram deslocados de
+**2026** para **2027**, mantendo rota, preço e estrutura — só as datas
+mudaram. As duas suítes voltaram a passar, e o cenário de demonstração
+(seção 12.2) segue valendo com a mesma viagem e o mesmo preço de sempre
+(R$ 430,00).
+
+Isso **não resolve** a bomba-relógio, só a adia: a semente volta a ficar no
+passado em 2027. O `ROTEIRO_DEMONSTRACAO.md` (seção 0.4) documenta, à parte,
+como ajustar os horários de uma reserva específica para a data real da
+apresentação, sem depender de editar `dados/*/caronas.json` de novo a cada
+vez — é o mecanismo que deveria ser usado dali para a frente, e não outro
+deslocamento do ano da semente.
+
+### Uma armadilha de ambiente encontrada nesta fase
+
+- **Diretório de volume criado como `root` antes do primeiro boot.** Com
+  `estado/` limpo, o Docker cria o alvo de um bind mount que ainda não
+  existe como `root`, antes mesmo do contêiner rodar — e o servidor, que
+  roda como `${UID}:${GID}`, não consegue escrever nele. A seção "Subindo o
+  consórcio" do `README.md` por isso pede `mkdir -p estado/<empresa>` e
+  `estado/besu-<empresa>` antes do primeiro `docker compose up` com
+  `estado/` limpo; não é uma falha do compose, é como o Docker sempre tratou
+  bind mounts para diretórios inexistentes.
+- **Carteiras de cliente em diretório sem ponto quebravam `go build ./...`
+  do host.** Um contêiner cliente sem `--user` cria `./carteiras/` como
+  `root`; isso não afeta o Docker (resolvido com `.dockerignore`), mas o
+  `go build ./...`/`go vet ./...` do host tentava entrar no diretório e
+  falhava com permissão negada. A correção foi mover o volume para
+  `./.carteiras`: as ferramentas Go pulam qualquer diretório com `.` no
+  nome, então o problema não volta mesmo que o diretório nasça `root` de
+  novo.
+
+### Pendência fora do escopo desta fase
+
+- **Consulta de eventos num nó Besu de vida longa.** Um nó que já acumulou
+  muitos blocos pode recusar uma consulta de eventos do `vjauditor` com
+  "Requested range exceeds maximum RPC range limit" — limite padrão do
+  próprio Besu, não do código deste projeto. Não apareceu durante a
+  demonstração (rede nova, poucos blocos) nem nos testes desta fase; ficou
+  registrado no `README.md` como limite conhecido, caso o laboratório fique
+  no ar por muitas horas antes da apresentação.
