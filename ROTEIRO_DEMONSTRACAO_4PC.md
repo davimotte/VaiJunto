@@ -140,10 +140,10 @@ perna dele vota NÃO):
 
 ```
 docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
-  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/motorista
-# máquina A: joao/1234    — criar carteira (senha 1234), registrar
-# máquina B: beatriz/1234 — criar carteira (senha 1234), registrar
-# máquina C: marcos/1234  — criar carteira (senha 1234), registrar
+  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/motorista --empresa=<nome>
+# máquina A: --empresa=vaijunto,       joao/1234    — criar carteira (senha 1234), registrar
+# máquina B: --empresa=rotacapixaba,   beatriz/1234 — criar carteira (senha 1234), registrar
+# máquina C: --empresa=rotafluminense, marcos/1234  — criar carteira (senha 1234), registrar
 ```
 
 `joao` (rotacapixaba) e `joao` (vaijunto) são contas locais independentes
@@ -159,7 +159,7 @@ Na **janela livre da máquina A**, emita créditos para `maria`:
 
 ```
 docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
-  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/passageiro
+  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/passageiro --empresa=vaijunto
 # maria/abcd — criar carteira (senha abcd), registrar, "comprar créditos"
 # até R$ 500,00 — mais que o suficiente para a reserva de R$ 430,00
 ```
@@ -239,7 +239,7 @@ passageiro:
 
 ```
 docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
-  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/passageiro
+  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/passageiro --empresa=vaijunto
 # maria/abcd — buscar e reservar Salvador -> Petrópolis, o mesmo preço da
 # semente (R$ 430,00)
 ```

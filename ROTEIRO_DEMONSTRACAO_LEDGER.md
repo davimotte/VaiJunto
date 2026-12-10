@@ -70,10 +70,10 @@ Na **janela livre de cada máquina de empresa** (A, B, C):
 
 ```
 docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
-  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/motorista
-# máquina A: joao/1234    — criar carteira (senha 1234), registrar
-# máquina B: beatriz/1234 — criar carteira (senha 1234), registrar
-# máquina C: marcos/1234  — criar carteira (senha 1234), registrar
+  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/motorista --empresa=<nome>
+# máquina A: --empresa=vaijunto,       joao/1234    — criar carteira (senha 1234), registrar
+# máquina B: --empresa=rotacapixaba,   beatriz/1234 — criar carteira (senha 1234), registrar
+# máquina C: --empresa=rotafluminense, marcos/1234  — criar carteira (senha 1234), registrar
 ```
 
 **Anote o endereço de cada um** (a linha final, "Carteira associada ao
@@ -109,13 +109,13 @@ Para cada linha, na janela livre da máquina indicada:
 # linha, partida em 2 min a partir de agora, chegada em 6 min, 2 assentos,
 # preço R$ 5,00
 docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
-  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/motorista
+  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/motorista --empresa=<nome-da-máquina>
 
 # passageiro (testeNN/teste): cria carteira (senha teste), registra,
 # "comprar créditos" R$ 20,00, "buscar itinerários" com a mesma rota e
 # data, reserva
 docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
-  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/passageiro
+  -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/passageiro --empresa=<nome-da-máquina>
 ```
 
 Depois de reservar, espere a chegada passar (até 6 min) e confirme pelo
