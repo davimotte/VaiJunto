@@ -69,7 +69,7 @@ No final dessa etapa, as quatro máquinas estão no ar com os servidores em
 Na **janela livre de cada máquina de empresa** (A, B, C):
 
 ```
-docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
+docker run --rm -it -v "$(pwd)/.carteiras:/root/.vaijunto" --network host \
   -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/motorista --empresa=<nome>
 # máquina A: --empresa=vaijunto,       joao/1234    — criar carteira (senha 1234), registrar
 # máquina B: --empresa=rotacapixaba,   beatriz/1234 — criar carteira (senha 1234), registrar
@@ -108,13 +108,13 @@ Para cada linha, na janela livre da máquina indicada:
 # motorista (joao/beatriz/marcos): "Publicar carona", 2 paradas, a rota da
 # linha, partida em 2 min a partir de agora, chegada em 6 min, 2 assentos,
 # preço R$ 5,00
-docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
+docker run --rm -it -v "$(pwd)/.carteiras:/root/.vaijunto" --network host \
   -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/motorista --empresa=<nome-da-máquina>
 
 # passageiro (testeNN/teste): cria carteira (senha teste), registra,
 # "comprar créditos" R$ 20,00, "buscar itinerários" com a mesma rota e
 # data, reserva
-docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
+docker run --rm -it -v "$(pwd)/.carteiras:/root/.vaijunto" --network host \
   -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/passageiro --empresa=<nome-da-máquina>
 ```
 
@@ -134,7 +134,7 @@ aparece:** `Avaliação registrada.`
 seção 14 do `PROJETO_P3.md`), na janela livre da máquina C:
 
 ```
-docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
+docker run --rm -it -v "$(pwd)/.carteiras:/root/.vaijunto" --network host \
   -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/vjdemodenuncia \
   --empresa=rotafluminense --usuario=teste05 --senha=teste \
   --senha-carteira=teste --reserva=<txID da viagem 5> \

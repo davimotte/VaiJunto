@@ -139,7 +139,7 @@ carteira do motorista daquela empresa que vamos usar (D50: sem carteira, a
 perna dele vota NÃO):
 
 ```
-docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
+docker run --rm -it -v "$(pwd)/.carteiras:/root/.vaijunto" --network host \
   -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/motorista --empresa=<nome>
 # máquina A: --empresa=vaijunto,       joao/1234    — criar carteira (senha 1234), registrar
 # máquina B: --empresa=rotacapixaba,   beatriz/1234 — criar carteira (senha 1234), registrar
@@ -158,7 +158,7 @@ do item 5.
 Na **janela livre da máquina A**, emita créditos para `maria`:
 
 ```
-docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
+docker run --rm -it -v "$(pwd)/.carteiras:/root/.vaijunto" --network host \
   -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/passageiro --empresa=vaijunto
 # maria/abcd — criar carteira (senha abcd), registrar, "comprar créditos"
 # até R$ 500,00 — mais que o suficiente para a reserva de R$ 430,00
@@ -238,7 +238,7 @@ Na **janela livre da máquina A**, com o servidor já no ar e a carteira de
 passageiro:
 
 ```
-docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
+docker run --rm -it -v "$(pwd)/.carteiras:/root/.vaijunto" --network host \
   -e VAIJUNTO_SERVIDOR=localhost:9000 vaijunto-cliente /bin/passageiro --empresa=vaijunto
 # maria/abcd — buscar e reservar Salvador -> Petrópolis, o mesmo preço da
 # semente (R$ 430,00)
