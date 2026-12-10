@@ -180,6 +180,17 @@ func (e *Estado) Empresa() string {
 	return e.empresa
 }
 
+// NomePorEndereco devolve o nome do usuário desta empresa cujo endereço no
+// ledger é endereco, para a borda anexar ao exibir reputação (D53). O
+// segundo retorno é false quando nenhum usuário desta empresa tem esse
+// endereço — não necessariamente porque ele não existe, só porque é de outra
+// empresa (D32).
+func (e *Estado) NomePorEndereco(endereco string) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return nomePorEndereco(e, endereco)
+}
+
 // MarcarReservaEmAndamento é o passo 2 do coordenador: no máximo uma reserva em
 // andamento por passageiro (D35). Devolve ErrReservaEmAndamento se já houver.
 //

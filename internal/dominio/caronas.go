@@ -380,6 +380,23 @@ const (
 	MAXIMO_ITENS_LISTAGEM = 50
 )
 
+// nomePorEndereco devolve o nome do usuário desta empresa cujo endereço no
+// ledger é endereco, para a borda anexar ao exibir reputação (D53).
+//
+// Só esta empresa tem o mapa de usuários dela (D32): endereço de usuário de
+// outra empresa não resolve aqui, e quem chama trata "" como "desconhecido
+// nesta empresa" (mesma limitação de caronasNaJanela, abaixo). A comparação
+// ignora caixa porque common.Address.Hex() é checksummado e o domínio não
+// importa go-ethereum para refazer esse checksum (regra 8 do CLAUDE.md).
+func nomePorEndereco(e *Estado, endereco string) (string, bool) {
+	for _, u := range e.usuarios {
+		if u.Endereco != "" && strings.EqualFold(u.Endereco, endereco) {
+			return u.Nome, true
+		}
+	}
+	return "", false
+}
+
 // caronasNaJanela é o recorte que a busca federada e GET /federacao/caronas
 // consomem (PROJETO_P2.md, seção 6, passo 3; D40).
 //

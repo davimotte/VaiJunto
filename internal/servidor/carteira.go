@@ -354,7 +354,11 @@ func tratarConsultarReputacao(req protocolo.Requisicao, n *nucleo, s *sessao) pr
 	if rep.Avaliacoes > 0 {
 		media = float64(rep.SomaNotas) / float64(rep.Avaliacoes)
 	}
+	// Nome vem vazio quando o endereço é de usuário de outra empresa
+	// (D32) — o cliente mostra o próprio endereço nesse caso.
+	nome, _ := n.estado.NomePorEndereco(endereco.Hex())
 	return respostaOK(req.ID, protocolo.ConsultarReputacaoResposta{
+		Nome:                 nome,
 		Avaliacoes:           rep.Avaliacoes,
 		MediaNotas:           media,
 		Ausencias:            rep.Ausencias,

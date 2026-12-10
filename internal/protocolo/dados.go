@@ -355,6 +355,10 @@ type ConsultarReputacaoRequisicao struct {
 }
 
 type ConsultarReputacaoResposta struct {
+	// Nome vem vazio quando o endereço não é de nenhum usuário desta
+	// empresa (D32): é o caso comum de consultar o motorista de outra
+	// empresa da federação, cujo cadastro este servidor não tem.
+	Nome                 string  `json:"nome"`
 	Avaliacoes           int     `json:"avaliacoes"`
 	MediaNotas           float64 `json:"media_notas"`
 	Ausencias            int     `json:"ausencias"`

@@ -432,7 +432,10 @@ func consultarReputacao(term *cliente.Terminal, conexao *cliente.Conexao) error 
 	if err != nil {
 		return err
 	}
-	term.Imprimir("\nAvaliações: %d (média %.1f)\nAusências: %d\nCancelamentos tardios: %d\nDenúncias: %d\n",
+	if resposta.Nome != "" {
+		term.Imprimir("\nMotorista: %s\n", resposta.Nome)
+	}
+	term.Imprimir("Avaliações: %d (média %.1f)\nAusências: %d\nCancelamentos tardios: %d\nDenúncias: %d\n",
 		resposta.Avaliacoes, resposta.MediaNotas, resposta.Ausencias, resposta.CancelamentosTardios, resposta.Denuncias)
 	return nil
 }
