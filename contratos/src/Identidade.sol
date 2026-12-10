@@ -52,7 +52,7 @@ abstract contract Identidade is Assinaturas {
     /// @notice Muda a empresa de um usuário já registrado, assinado por ele
     /// (D53: o endereço e o histórico de reputação continuam os mesmos).
     function migrar(address usuario, string calldata novaEmpresa, bytes calldata assinatura) external {
-        _empresaOperadora();
+        require(_mesmaString(_empresaOperadora(), novaEmpresa), "identidade: empresa errada");
         require(usuarios[usuario].registrado, "identidade: usuario nao registrado");
 
         uint256 nonce = nonces[usuario];

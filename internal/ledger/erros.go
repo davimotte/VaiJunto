@@ -42,6 +42,7 @@ var tabelaReversoes = map[string]error{
 
 	// Identidade.sol
 	"identidade: nao e operadora":          ErrViolacao,
+	"identidade: empresa errada":           ErrViolacao,
 	"identidade: usuario ja registrado":    ErrViolacao,
 	"identidade: identidade ja registrada": ErrIdentidadeJaRegistrada,
 	"identidade: usuario nao registrado":   ErrViolacao,

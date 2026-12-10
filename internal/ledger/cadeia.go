@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -42,11 +43,14 @@ func lerBloco(ctx context.Context, url string, altura *uint64) (blocoBruto, erro
 	if altura != nil {
 		tag = hexutil.EncodeUint64(*altura)
 	}
-	var bloco blocoBruto
+	var bloco *blocoBruto
 	if err := cli.Client().CallContext(ctx, &bloco, "eth_getBlockByNumber", tag, false); err != nil {
 		return blocoBruto{}, err
 	}
-	return bloco, nil
+	if bloco == nil {
+		return blocoBruto{}, fmt.Errorf("ledger: no ainda nao alcancou a altura pedida")
+	}
+	return *bloco, nil
 }
 
 // Alturas lê, em cada url de urls, a altura e o hash do último bloco. Um nó

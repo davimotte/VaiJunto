@@ -481,7 +481,18 @@ func (c *Coordenador) CancelarReservaLedger(ctx context.Context, reservaID, pass
 		return nil, err
 	}
 
-	return c.estado.CancelarReservaLedger(reservaID, passageiroID)
+	avisos, errLocal := c.estado.CancelarReservaLedger(reservaID, passageiroID)
+	if errLocal != nil {
+		if errors.Is(errLocal, dominio.ErrReservaJaCancelada) {
+			// O ledger já confirmou o cancelamento; a reserva local já
+			// estava cancelada por outro caminho (ex.: cascata de
+			// AvisarCaronaCanceladaLedger concorrente) — os dois lados já
+			// concordam, não é uma falha de verdade.
+			return nil, nil
+		}
+		return nil, errLocal
+	}
+	return avisos, nil
 }
 
 // tarefaConclusao é a liberação periódica da seção 6.6: percorre as reservas
@@ -496,12 +507,14 @@ func (c *Coordenador) tarefaConclusao() {
 		case <-time.After(c.intervaloConclusao):
 		}
 		for _, r := range c.estado.ReservasParaConcluir(time.Now().In(dominio.FusoDasCidades())) {
-			ctx, cancelar := context.WithTimeout(c.base, c.prazoLedger)
-			situacao, err := c.ledger.SituacaoDaViagem(ctx, r.ID)
+			ctxLeitura, cancelarLeitura := context.WithTimeout(c.base, c.prazoLedger)
+			situacao, err := c.ledger.SituacaoDaViagem(ctxLeitura, r.ID)
+			cancelarLeitura()
 			if err == nil && situacao == ledger.SituacaoVinculado {
-				_, _ = c.ledger.Concluir(ctx, r.ID)
+				ctxEscrita, cancelarEscrita := context.WithTimeout(c.base, c.prazoLedger)
+				_, _ = c.ledger.Concluir(ctxEscrita, r.ID)
+				cancelarEscrita()
 			}
-			cancelar()
 		}
 	}
 }

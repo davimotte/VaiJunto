@@ -94,7 +94,10 @@ func entregarAoLedger(ctx context.Context, l Ledger, estado *dominio.Estado, a d
 			}
 		}
 		_, err = l.Vincular(ctx, pedidoID, a.TxID, pernasLedger)
-		return ignorarJaDecidido(err)
+		return ignorarJaDecidido(err, func() (ledger.Situacao, error) {
+			pedido, lerErr := l.Pedido(ctx, pedidoID)
+			return pedido.Situacao, lerErr
+		}, ledger.SituacaoBloqueado)
 
 	case dominio.AvisoLedgerEstornar:
 		pedidoID, err := pedidoIDDeTexto(a.PedidoID)
@@ -102,24 +105,42 @@ func entregarAoLedger(ctx context.Context, l Ledger, estado *dominio.Estado, a d
 			return err
 		}
 		_, err = l.Estornar(ctx, pedidoID)
-		return ignorarJaDecidido(err)
+		return ignorarJaDecidido(err, func() (ledger.Situacao, error) {
+			pedido, lerErr := l.Pedido(ctx, pedidoID)
+			return pedido.Situacao, lerErr
+		}, ledger.SituacaoBloqueado)
 
 	case dominio.AvisoLedgerCancelarPorCarona:
 		_, err := l.CancelarPorCarona(ctx, a.TxID, a.CaronaID)
-		return ignorarJaDecidido(err)
+		return ignorarJaDecidido(err, func() (ledger.Situacao, error) {
+			return l.SituacaoDaViagem(ctx, a.TxID)
+		}, ledger.SituacaoVinculado)
 
 	default:
 		return fmt.Errorf("transacao: tipo de aviso de ledger desconhecido %q", a.Tipo)
 	}
 }
 
-// ignorarJaDecidido trata ErrViolacao do ledger como sucesso de entrega: ele
-// significa que o pedido já saiu do estado que esta chamada esperava — por
-// exemplo, um vincular repetido depois de uma queda, quando o primeiro já
-// tinha vingado (regra 6 do CLAUDE.md). Qualquer outro erro é falha de
-// verdade, e a entrega repete.
-func ignorarJaDecidido(err error) error {
-	if err == nil || errors.Is(err, ledger.ErrViolacao) {
+// ignorarJaDecidido trata ErrViolacao do ledger como sucesso de entrega
+// somente quando o pedido/viagem já saiu, de fato, da pré-condição que esta
+// chamada esperava — prova de que outra via já decidiu (ex.: um vincular
+// repetido depois de uma queda, quando o primeiro já tinha vingado; regra 6
+// do CLAUDE.md). Se a pré-condição ainda vale, o erro veio de uma das
+// outras regras da função (empresa errada, pernas malformadas, motorista
+// não registrado, soma divergente) — falha de verdade, e a entrega repete
+// expondo o erro, em vez de ser engolida.
+func ignorarJaDecidido(err error, lerSituacao func() (ledger.Situacao, error), precondicao ledger.Situacao) error {
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, ledger.ErrViolacao) {
+		return err
+	}
+	situacao, lerErr := lerSituacao()
+	if lerErr != nil {
+		return err
+	}
+	if situacao != precondicao {
 		return nil
 	}
 	return err
