@@ -17,7 +17,7 @@ var empresasDoConsorcio = []struct {
 }{
 	{"vaijunto", []string{"joao", "carlos", "ana"}, []string{"maria", "pedro", "lucia"},
 		[]string{"vaijunto:car-1", "vaijunto:car-2"}},
-	{"rotacapixaba", []string{"rafael", "beatriz", "gustavo"}, []string{"paulo", "clara", "renata"},
+	{"rotacapixaba", []string{"joao", "beatriz", "gustavo"}, []string{"paulo", "clara", "renata"},
 		[]string{"rotacapixaba:car-1", "rotacapixaba:car-2"}},
 	{"rotafluminense", []string{"marcos", "fernanda", "roberto"}, []string{"tiago", "sofia", "julia"},
 		[]string{"rotafluminense:car-1", "rotafluminense:car-2"}},

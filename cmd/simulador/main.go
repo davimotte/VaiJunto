@@ -38,7 +38,7 @@ const (
 // (seção 12.1). Uma empresa fora desta tabela precisa de --motoristas.
 var motoristasDaSemente = map[string]string{
 	"vaijunto":       "joao",
-	"rotacapixaba":   "rafael",
+	"rotacapixaba":   "joao",
 	"rotafluminense": "marcos",
 }
 

@@ -144,7 +144,7 @@ var empresasTS1 = []empresaTS1{
 // preparação falha no login e a mensagem diz qual.
 var motoristasDoTS1 = map[string]string{
 	"vaijunto":       "joao",
-	"rotacapixaba":   "rafael",
+	"rotacapixaba":   "joao",
 	"rotafluminense": "marcos",
 }
 
