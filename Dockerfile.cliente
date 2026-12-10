@@ -7,10 +7,13 @@ COPY . .
 # empresa só. Os dois entram na imagem para que a máquina que roda clientes
 # meça o consórcio pela rede sem precisar de Go instalado.
 #
-# /bin/vjimplantar, /bin/vjauditor e /bin/vjdemopagamento são as ferramentas
-# do ledger (seções 13.2 e 10 do PROJETO_P3.md): a mesma imagem serve ao
-# serviço "implantar" do docker-compose.yml e à máquina do laboratório que só
-# tem o Besu e o auditor (seção 13.5), sem precisar de Go instalado nela.
+# /bin/vjimplantar, /bin/vjauditor, /bin/vjdemopagamento e /bin/vjdemodenuncia
+# são as ferramentas do ledger (seções 13.2 e 10 do PROJETO_P3.md): a mesma
+# imagem serve ao serviço "implantar" do docker-compose.yml e à máquina do
+# laboratório que só tem o Besu e o auditor (seção 13.5), sem precisar de Go
+# instalado nela. /bin/vjdemodenuncia é só para a preparação de um roteiro
+# de demonstração (seção 14 do PROJETO_P3.md: DENUNCIAR não tem item de
+# menu no CLI interativo).
 #
 # Nenhum é compilado com -race: o detector multiplica o custo de cada
 # acesso à memória, e o número medido seria o dele.
@@ -20,8 +23,9 @@ RUN CGO_ENABLED=0 go build -o /bin/motorista ./cmd/motorista && \
     CGO_ENABLED=0 go build -o /bin/vjimplantar ./cmd/vjimplantar && \
     CGO_ENABLED=0 go build -o /bin/vjauditor ./cmd/vjauditor && \
     CGO_ENABLED=0 go build -o /bin/vjdemopagamento ./cmd/vjdemopagamento && \
+    CGO_ENABLED=0 go build -o /bin/vjdemodenuncia ./cmd/vjdemodenuncia && \
     CGO_ENABLED=0 go test -c -o /bin/carga ./testes
 
 FROM alpine:3.20
-COPY --from=build /bin/motorista /bin/passageiro /bin/simulador /bin/carga /bin/vjimplantar /bin/vjauditor /bin/vjdemopagamento /bin/
+COPY --from=build /bin/motorista /bin/passageiro /bin/simulador /bin/carga /bin/vjimplantar /bin/vjauditor /bin/vjdemopagamento /bin/vjdemodenuncia /bin/
 ENV VAIJUNTO_SERVIDOR=localhost:9000
