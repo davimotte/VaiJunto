@@ -90,6 +90,7 @@ retransmite mensagens já assinadas.
 | [`PROTOCOL.md`](PROTOCOL.md) | Contrato TCP entre cliente e o servidor da sua empresa (v3) |
 | [`ROTEIRO_DEMONSTRACAO_4PC.md`](ROTEIRO_DEMONSTRACAO_4PC.md) | Laboratório de 4 máquinas: preparar, demonstrar os 11 itens do barema, lidar com queda e adulteração provocadas |
 | [`ROTEIRO_DEMONSTRACAO_1PC.md`](ROTEIRO_DEMONSTRACAO_1PC.md) | O mesmo roteiro, para ensaiar sozinho num único PC antes do laboratório |
+| [`ROTEIRO_DEMONSTRACAO_LEDGER.md`](ROTEIRO_DEMONSTRACAO_LEDGER.md) | Separado dos dois acima: só as operações novas do ledger, uma por uma, do jeito que o passageiro e o motorista veem na tela |
 | [`PROJETO.md`](PROJETO.md) | **Histórico do P1.** Explica o código herdado, mas tem decisões revogadas |
 
 Em conflito, vale a ordem da tabela.
