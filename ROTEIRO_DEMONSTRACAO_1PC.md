@@ -37,7 +37,7 @@ loga como motorista, `abcd` para quem loga como passageiro.
 | `joao` | vaijunto | motorista | `joao` / `1234` | 0.3, 0.4, item 5, item 7 |
 | `beatriz` | rotacapixaba | motorista | `beatriz` / `1234` | 0.3, 0.4, item 5 |
 | `marcos` | rotafluminense | motorista | `marcos` / `1234` | 0.3, 0.4, item 5 |
-| `rafael` | rotacapixaba | motorista | `rafael` / `1234` | item 7 (sem carteira própria — importa a de `joao`) |
+| `joao` (rotacapixaba) | rotacapixaba | motorista | `joao` / `1234` | item 7 (sem carteira própria — importa a de `joao` da vaijunto) |
 | `maria` | vaijunto | passageiro | `maria` / `abcd` | 0.3 (créditos), 0.4, item 5 |
 | `pedro` | vaijunto | passageiro | `pedro` / `abcd` | item 6 (reserva e cancela) |
 
@@ -111,11 +111,14 @@ docker compose run --rm motorista
 #   entrar, criar carteira (senha da carteira: 1234), registrar
 ```
 
-`rafael` (rotacapixaba) e `joao` (vaijunto) compartilham o mesmo CPF fictício
-— é por isso que `rafael` **não** entra aqui: o contrato recusa uma segunda
-carteira nova para uma identidade já registrada (`IDENTIDADE_JA_REGISTRADA`).
-`rafael` só aparece no item 7, importando o keystore de `joao`. Use `beatriz`
-(também de rotacapixaba, CPF próprio) no trecho do meio da carona do item 5.
+`joao` (rotacapixaba) e `joao` (vaijunto) são contas locais independentes
+que, de propósito, compartilham usuário, senha e o mesmo CPF fictício — a
+mesma pessoa cadastrada nas duas empresas. É por isso que `joao` (rotacapixaba)
+**não** entra aqui: o contrato recusa uma segunda carteira nova para uma
+identidade já registrada (`IDENTIDADE_JA_REGISTRADA`). `joao` (rotacapixaba)
+só aparece no item 7, importando o keystore de `joao` (vaijunto). Use
+`beatriz` (também de rotacapixaba, CPF próprio) no trecho do meio da carona
+do item 5.
 
 **T3 (passageiro):**
 
@@ -352,15 +355,16 @@ reserva errada.
 
 ### Minuto 13–15 · Item 7 — Reputação
 
-**T3 (passageiro)**, login `maria`/`abcd`: avalie o motorista `joao` da
-viagem já concluída (item 5). Em seguida, migre `rafael` para outra empresa
-com a mesma identidade:
+**T3 (passageiro)**, login `maria`/`abcd`: avalie o motorista `joao` (vaijunto)
+da viagem já concluída (item 5). Em seguida, migre a identidade de `joao`
+para a rotacapixaba, fazendo login lá com a conta local que também se chama
+`joao`:
 
-**T4 (motorista)** — login `rafael`/`1234` em rotacapixaba (ainda sem
+**T4 (motorista)** — login `joao`/`1234` em rotacapixaba (ainda sem
 carteira — não a criamos na seção 0.3, de propósito): opção "importar
 keystore existente", caminho `.vaijunto/carteiras/vaijunto-joao.json`, com a
-senha da carteira de `joao` (`1234`) — D53/8.1. O endereço final é o mesmo
-de `joao`.
+senha da carteira de `joao` (vaijunto) (`1234`) — D53/8.1. O endereço final é
+o mesmo de `joao` (vaijunto).
 
 **T1:**
 

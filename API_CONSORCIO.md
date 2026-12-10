@@ -766,8 +766,9 @@ sequenceDiagram
 
 Se a `vaijunto` estivesse fora do ar, o aviso ficaria no outbox da
 `rotafluminense` e seria entregue quando ela voltasse. Até lá, os assentos de
-joao e de rafael continuariam ocupados: a propagação é conservadora e nunca
-devolve um assento antes da hora (`PROJETO_P2.md`, seção 10.3).
+`vaijunto:car-1` e `rotacapixaba:car-1` continuariam ocupados: a propagação é
+conservadora e nunca devolve um assento antes da hora (`PROJETO_P2.md`,
+seção 10.3).
 
 ---
 

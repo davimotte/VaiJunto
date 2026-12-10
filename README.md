@@ -186,8 +186,8 @@ permanentes, vinculados ao endereço do usuário — não a um registro de
 servidor. A migração entre empresas preserva o endereço e o histórico.
 
 **Decisão:** D53, seção 8. **Demonstração:** avaliar um motorista depois da
-viagem; migrar `rafael` de empresa pelo mesmo CPF e checar, pelo
-`vjauditor usuario`, que a reputação continuou no mesmo endereço.
+viagem; migrar o `joao` da rotacapixaba de empresa pelo mesmo CPF e checar,
+pelo `vjauditor usuario`, que a reputação continuou no mesmo endereço.
 
 ### 8. Identidade e assinatura
 
@@ -364,14 +364,16 @@ apresentação, está no [`ROTEIRO_DEMONSTRACAO_4PC.md`](ROTEIRO_DEMONSTRACAO_4P
 
 ## Usuários de teste
 
-Como no P2, nomes únicos **dentro** da empresa. `rafael` (rotacapixaba) e
-`joao` (vaijunto) compartilham o mesmo CPF fictício, para demonstrar a
-migração de carteira entre empresas (seção 8.1).
+Como no P2, nomes únicos **dentro** da empresa, mas não entre empresas:
+`joao` (rotacapixaba) e `joao` (vaijunto) são contas locais independentes
+que, de propósito, compartilham usuário, senha e o mesmo CPF fictício, para
+demonstrar a migração de carteira entre empresas (seção 8.1) — a mesma
+pessoa real se cadastrando nas duas.
 
 | Empresa | Motoristas (senha `1234`) | Passageiros (senha `abcd`) |
 |---|---|---|
 | `vaijunto` | joao, carlos, ana | maria, pedro, lucia |
-| `rotacapixaba` | rafael, beatriz, gustavo | paulo, clara, renata |
+| `rotacapixaba` | joao, beatriz, gustavo | paulo, clara, renata |
 | `rotafluminense` | marcos, fernanda, roberto | tiago, sofia, julia |
 
 Nenhum deles tem carteira registrada por padrão: o registro acontece no

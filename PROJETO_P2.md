@@ -1486,12 +1486,15 @@ por carona.
 
 Cada empresa tem o seu `dados/<empresa>/usuarios.json`. Os nomes de usuário são
 únicos **dentro** da empresa: `vaijunto:teste01` e `rotacapixaba:teste01` são
-pessoas diferentes.
+pessoas diferentes — exceto `joao`, que é de propósito a mesma pessoa
+cadastrada nas duas empresas (vaijunto e rotacapixaba), com o mesmo CPF
+fictício, para a demonstração da migração de carteira (D53, seção 8.1 do
+`PROJETO_P3.md`).
 
 | Empresa | Motoristas (senha `1234`) | Passageiros (senha `abcd`) | Carga (senha `teste`) |
 |---|---|---|---|
 | `vaijunto` | joao, carlos, ana | maria, pedro, lucia | teste01 … teste50 |
-| `rotacapixaba` | rafael, beatriz, gustavo | paulo, clara, renata | teste01 … teste50 |
+| `rotacapixaba` | joao, beatriz, gustavo | paulo, clara, renata | teste01 … teste50 |
 | `rotafluminense` | marcos, fernanda, roberto | tiago, sofia, julia | teste01 … teste50 |
 
 Os usuários da `vaijunto` são os do P1.
@@ -1506,7 +1509,7 @@ a demonstração cancela reserva e carona deste cenário.
 |---|---|---|---|---|---|
 | `vaijunto:car-1` | joao | 05/11 Salvador 05:00 → Feira de Santana 06:45 → Vitória da Conquista 12:30 | 3 | 25,00 · 70,00 | Perna 1 da viagem interestadual |
 | `vaijunto:car-2` | carlos | 05/11 Feira de Santana 08:00 → Jequié 11:00 | 2 | 30,00 | Carona local, que não depende das outras empresas |
-| `rotacapixaba:car-1` | rafael | 05/11 Vitória da Conquista 14:00 → 06/11 Vitória 04:00 → Cachoeiro de Itapemirim 06:30 | 3 | 180,00 · 35,00 | Perna 2: carona capixaba que parte da Bahia (D33) |
+| `rotacapixaba:car-1` | joao (rotacapixaba) | 05/11 Vitória da Conquista 14:00 → 06/11 Vitória 04:00 → Cachoeiro de Itapemirim 06:30 | 3 | 180,00 · 35,00 | Perna 2: carona capixaba que parte da Bahia (D33) |
 | `rotacapixaba:car-2` | beatriz | 06/11 Vitória 09:00 → Cachoeiro de Itapemirim 11:00 → Marataízes 12:00 | **1** | 35,00 · 15,00 | Disputa cruzada |
 | `rotafluminense:car-1` | marcos | 06/11 Cachoeiro de Itapemirim 08:00 → Rio de Janeiro 13:00 → Petrópolis 14:30 | **2** | 90,00 · 30,00 | Perna 3; o último assento |
 | `rotafluminense:car-2` | fernanda | 06/11 Cachoeiro de Itapemirim 12:00 → Nilópolis 16:30 → Rio de Janeiro 17:15 | **1** | 85,00 · 15,00 | Disputa cruzada |
@@ -1534,7 +1537,7 @@ Esta é a especificação; o procedimento (máquinas, usuários e ordem) fica no
 | D-3 | **Disputa cruzada** | paulo (`rotacapixaba`) e tiago (`rotafluminense`) reservam Vitória → Nilópolis ao mesmo tempo, pelas caronas de beatriz e fernanda, que têm um assento cada. Exatamente um confirma, e o registro mostra os carimbos de Lamport e as respostas `AGUARDE` e `PRECEDENCIA` |
 | D-4 | **Queda de uma empresa** | O tutor derruba a `rotacapixaba`. A busca na `vaijunto` volta parcial; uma reserva com perna capixaba recebe `EMPRESA_INDISPONIVEL`; uma reserva em `vaijunto:car-2` funciona normalmente. A empresa volta, o registro mostra o replay, e as reservas anteriores continuam lá |
 | D-5 | **Queda no meio de uma reserva** | Com `FALHAR_EM=coord-apos-decidir` na `vaijunto`, uma reserva derruba o servidor. Ele volta, retoma a fase 2, e a auditoria mostra zero assentos em espera |
-| D-6 | **Cancelamento em cascata entre empresas** | marcos cancela `rotafluminense:car-1`. A reserva da maria, coordenada pela `vaijunto`, é cancelada por inteiro, e os assentos voltam nas caronas de joao e de rafael |
+| D-6 | **Cancelamento em cascata entre empresas** | marcos cancela `rotafluminense:car-1`. A reserva da maria, coordenada pela `vaijunto`, é cancelada por inteiro, e os assentos voltam em `vaijunto:car-1` e em `rotacapixaba:car-1` |
 
 A D-3 mostra o resultado, mas a ordem de chegada cruzada não é garantida ao
 vivo. A prova determinística da camada 2 é o teste TR3.

@@ -705,7 +705,7 @@ sequenceDiagram
     Note over L: VINCULADO
     Note over L: ... tempo do bloco passa da chegada ...
     VJ->>L: concluir(txID)
-    Note over L: paga joao, rafael e marcos<br/>na mesma transação → CONCLUIDO
+    Note over L: paga joao (vaijunto), joao (rotacapixaba) e marcos<br/>na mesma transação → CONCLUIDO
 ```
 
 ---

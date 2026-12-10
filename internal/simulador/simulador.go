@@ -69,9 +69,9 @@ const (
 // com quais credenciais.
 //
 // O motorista entra na configuração, e não numa tabela fixa, porque as
-// sementes das três empresas têm motoristas diferentes (joao, rafael, marcos —
-// seção 12.1) e o fixture do P1, que os testes em processo carregam nas três,
-// tem só os do P1.
+// sementes das três empresas têm motoristas diferentes (joao, joao da
+// rotacapixaba, marcos — seção 12.1) e o fixture do P1, que os testes em
+// processo carregam nas três, tem só os do P1.
 type Empresa struct {
 	Nome            string
 	Endereco        string

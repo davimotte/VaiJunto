@@ -470,7 +470,7 @@ pernas, uma em cada empresa, por R$ 430,00.
        "partida":"2026-11-05T05:00:00-03:00","chegada":"2026-11-05T12:30:00-03:00",
        "preco_centavos":9500},
       {"carona_id":"rotacapixaba:car-1","empresa":"rotacapixaba",
-       "motorista":"Rafael Mendonça Pires","de":0,"ate":2,
+       "motorista":"João Silva","de":0,"ate":2,
        "origem":"Vitória da Conquista","destino":"Cachoeiro de Itapemirim",
        "partida":"2026-11-05T14:00:00-03:00","chegada":"2026-11-06T06:30:00-03:00",
        "preco_centavos":21500},
@@ -994,11 +994,14 @@ ser o do usuário autenticado (D53).
 
 ```json
 {"id":"16","status":"OK","dados":{
+  "nome":"João Silva",
   "avaliacoes":12,"media_notas":4.8,
   "ausencias":1,"cancelamentos_tardios":0,"denuncias":0
 }}
 ```
 
 `media_notas` é `0` quando `avaliacoes` é `0` — nunca uma divisão por zero.
+`nome` vem vazio quando o endereço não é de nenhum usuário desta empresa
+(D32) — caso comum ao consultar motorista de outra empresa da federação.
 
 Erros: `CAMPO_INVALIDO`, `LEDGER_INDISPONIVEL`, `OPERACAO_INDISPONIVEL`.

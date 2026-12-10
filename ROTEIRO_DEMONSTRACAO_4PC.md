@@ -47,7 +47,7 @@ loga como motorista, `abcd` para quem loga como passageiro.
 | `joao` | vaijunto (A) | motorista | `joao` / `1234` | 0.3, 0.4, item 5, item 7 |
 | `beatriz` | rotacapixaba (B) | motorista | `beatriz` / `1234` | 0.3, 0.4, item 5 |
 | `marcos` | rotafluminense (C) | motorista | `marcos` / `1234` | 0.3, 0.4, item 5 |
-| `rafael` | rotacapixaba (B) | motorista | `rafael` / `1234` | item 7 (sem carteira própria — importa a de `joao`) |
+| `joao` (rotacapixaba) | rotacapixaba (B) | motorista | `joao` / `1234` | item 7 (sem carteira própria — importa a de `joao` da vaijunto) |
 | `maria` | vaijunto (A) | passageiro | `maria` / `abcd` | 0.3 (créditos), 0.4, item 5 |
 | `pedro` | vaijunto (A) | passageiro | `pedro` / `abcd` | item 6 (reserva e cancela) |
 
@@ -146,11 +146,14 @@ docker run --rm -it -v "$(pwd)/.carteiras:/carteiras" --network host \
 # máquina C: marcos/1234  — criar carteira (senha 1234), registrar
 ```
 
-`rafael` (rotacapixaba) e `joao` (vaijunto) compartilham o mesmo CPF fictício
-— é por isso que `rafael` **não** entra aqui: o contrato recusa uma segunda
-carteira nova para uma identidade já registrada (`IDENTIDADE_JA_REGISTRADA`).
-`rafael` só aparece no item 7, importando o keystore de `joao`. Use `beatriz`
-(também de rotacapixaba, CPF próprio) no trecho do meio da carona do item 5.
+`joao` (rotacapixaba) e `joao` (vaijunto) são contas locais independentes
+que, de propósito, compartilham usuário, senha e o mesmo CPF fictício — a
+mesma pessoa cadastrada nas duas empresas. É por isso que `joao` (rotacapixaba)
+**não** entra aqui: o contrato recusa uma segunda carteira nova para uma
+identidade já registrada (`IDENTIDADE_JA_REGISTRADA`). `joao` (rotacapixaba)
+só aparece no item 7, importando o keystore de `joao` (vaijunto). Use
+`beatriz` (também de rotacapixaba, CPF próprio) no trecho do meio da carona
+do item 5.
 
 Na **janela livre da máquina A**, emita créditos para `maria`:
 
@@ -273,7 +276,8 @@ vai só **mostrar** o resultado já pronto, sem precisar esperar nada ao vivo.
 - **O keystore de `joao`** (`.carteiras/carteiras/vaijunto-joao.json`, na
   máquina A) copiado para a máquina B — não há disco compartilhado entre as
   4 máquinas (seção 13.5 do `PROJETO_P3.md`), e o item 7 precisa dele ali
-  para a migração de `rafael` (um pendrive ou `scp` entre as duas resolve).
+  para a migração de `joao` (rotacapixaba) (um pendrive ou `scp` entre as
+  duas resolve).
 
 ---
 
@@ -431,13 +435,14 @@ reserva errada.
 ### Minuto 13–15 · Item 7 — Reputação
 
 **Janela livre da máquina A**, login `maria`/`abcd`: avalie o motorista
-`joao` da viagem já concluída (item 5). Em seguida, migre `rafael` para
-outra empresa com a mesma identidade:
+`joao` (vaijunto) da viagem já concluída (item 5). Em seguida, migre a
+identidade de `joao` para a rotacapixaba, fazendo login lá com a conta local
+que também se chama `joao`:
 
-**Janela livre da máquina B**, login `rafael`/`1234` (ainda sem carteira —
+**Janela livre da máquina B**, login `joao`/`1234` (ainda sem carteira —
 não a criamos na seção 0.3, de propósito): opção "importar keystore
 existente", caminho do keystore de `joao` já copiado para esta máquina
-(seção 0.5), com a senha da carteira de `joao` (`1234`) — D53/8.1. O
+(seção 0.5), com a senha da carteira de `joao` (vaijunto) (`1234`) — D53/8.1. O
 endereço final é o mesmo de `joao`.
 
 **Janela livre da máquina D:**

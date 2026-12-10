@@ -266,7 +266,7 @@ services:
   # a carteira da secao 8.1 do PROJETO_P3.md: sem ele, cada
   # `docker compose run --rm passageiro` nasceria sem a chave de novo, e o
   # endereco mudaria toda hora. Uma pasta por empresa, porque joao (vaijunto)
-  # e rafael (rotacapixaba) sao o mesmo CPF de demonstracao com carteiras
+  # e joao (rotacapixaba) sao o mesmo CPF de demonstracao com carteiras
   # diferentes neste host. ./.carteiras, com ponto: o diretorio nasce com dono
   # root (o cliente roda como root), e um nome comecado por "." faz "go build
   # ./..." e "go vet ./..." pularem-no mesmo sem precisarem ler seu conteudo

@@ -313,7 +313,7 @@ func TestBuscaDaSementeSalvadorPetropolis(t *testing.T) {
 	if it.Baldeacoes != 2 {
 		t.Errorf("baldeacoes = %d, want 2", it.Baldeacoes)
 	}
-	// R$ 430,00 = 9500 (joao) + 21500 (rafael) + 12000 (marcos).
+	// R$ 430,00 = 9500 (joao, vaijunto) + 21500 (joao, rotacapixaba) + 12000 (marcos).
 	if it.PrecoTotalCentavos != 43000 {
 		t.Errorf("preço total = %d centavos, want 43000 (R$ 430,00)", it.PrecoTotalCentavos)
 	}

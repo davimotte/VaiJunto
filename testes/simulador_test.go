@@ -64,7 +64,7 @@ func consorcioVazio(t *testing.T) map[string]*empresa {
 //
 // O motorista é joao nas três porque os testes carregam o fixture do P1 (seção
 // 12.4) nas três empresas, e ele é o único usuarios.json que existe ali. No
-// compose, cada empresa tem o seu motorista (joao, rafael, marcos), e é
+// compose, cada empresa tem o seu motorista (joao, joao da rotacapixaba, marcos), e é
 // cmd/simulador que sabe disso.
 func empresasDoSimulador(consorcio map[string]*empresa) []simulador.Empresa {
 	nomes := []string{"vaijunto", "rotacapixaba", "rotafluminense"}
