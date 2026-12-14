@@ -15,7 +15,7 @@ import (
 // Ledger é como o coordenador, o participante e o entregador falam com o
 // contrato (D50; seção 5.3 e 6 do PROJETO_P3.md): só os métodos que esta
 // fase usa, com a mesma assinatura de *ledger.Ledger — que por isso a
-// satisfaz sem nenhum código de adaptação (regra 12 do CLAUDE.md).
+// satisfaz sem nenhum código de adaptação (regra 12).
 //
 // Declarada aqui, no consumidor, pelo mesmo motivo de Rede (rede.go): é a
 // camada 5 que diz do que precisa, e internal/ledger não precisa saber quem
@@ -39,14 +39,14 @@ type Ledger interface {
 }
 
 // Garante em tempo de compilação que *ledger.Ledger satisfaz esta interface
-// sem nenhum adaptador (regra 12 do CLAUDE.md).
+// sem nenhum adaptador (regra 12).
 var _ Ledger = (*ledger.Ledger)(nil)
 
 // pedidoIDDeTexto decodifica o pedido_id do fio (hex "0x" + 64 algarismos,
 // D50) para o formato que o contrato espera. dominio.Reserva.PedidoID e
 // dominio.Aviso.PedidoID guardam o texto, nunca o array: é o formato que o
 // WAL e o JSON entre servidores atravessam sem depender de go-ethereum
-// (regra 8 do CLAUDE.md — só esta camada e internal/ledger conhecem
+// (regra 8 — só esta camada e internal/ledger conhecem
 // common.Hash).
 func pedidoIDDeTexto(s string) ([32]byte, error) {
 	if len(s) != 66 || s[:2] != "0x" {
@@ -67,8 +67,8 @@ func textoDoPedidoID(id [32]byte) string {
 // Entregador.entregar, que retoma os pendentes depois de uma queda (seção
 // 9.3) — as duas repetem sem limite (D41) em torno desta mesma tentativa.
 //
-// Idempotente pelo pedidoID/txID em todos os três casos (regra 6 do
-// CLAUDE.md): o contrato recusa um vincular ou estornar repetido sobre um
+// Idempotente pelo pedidoID/txID em todos os três casos (regra 6): o
+// contrato recusa um vincular ou estornar repetido sobre um
 // pedido que já saiu de BLOQUEADO, e a recusa chega como reversão, não como
 // falha de rede — quem chama trata como sucesso (ver abaixo).
 func entregarAoLedger(ctx context.Context, l Ledger, estado *dominio.Estado, a dominio.Aviso) error {
@@ -124,8 +124,8 @@ func entregarAoLedger(ctx context.Context, l Ledger, estado *dominio.Estado, a d
 // ignorarJaDecidido trata ErrViolacao do ledger como sucesso de entrega
 // somente quando o pedido/viagem já saiu, de fato, da pré-condição que esta
 // chamada esperava — prova de que outra via já decidiu (ex.: um vincular
-// repetido depois de uma queda, quando o primeiro já tinha vingado; regra 6
-// do CLAUDE.md). Se a pré-condição ainda vale, o erro veio de uma das
+// repetido depois de uma queda, quando o primeiro já tinha vingado; regra 6).
+// Se a pré-condição ainda vale, o erro veio de uma das
 // outras regras da função (empresa errada, pernas malformadas, motorista
 // não registrado, soma divergente) — falha de verdade, e a entrega repete
 // expondo o erro, em vez de ser engolida.

@@ -52,8 +52,8 @@ type BuscaFederada interface {
 // transacao.Ledger, que o coordenador já usa — esta interface é mais larga,
 // porque a borda fala com o contrato nestas operações sem passar por ele.
 //
-// Declarada aqui, no consumidor, como transacao.Ledger (regra 12 do
-// CLAUDE.md): *ledger.Ledger a satisfaz sem adaptador.
+// Declarada aqui, no consumidor, como transacao.Ledger (regra 12):
+// *ledger.Ledger a satisfaz sem adaptador.
 type Ledger interface {
 	Registrar(ctx context.Context, usuario common.Address, hashIdentidade [32]byte) (*types.Receipt, error)
 	Migrar(ctx context.Context, usuario common.Address, novaEmpresa string, assinatura []byte) (*types.Receipt, error)
@@ -74,7 +74,7 @@ type Ledger interface {
 }
 
 // Garante em tempo de compilação que *ledger.Ledger satisfaz esta interface
-// sem adaptador (regra 12 do CLAUDE.md).
+// sem adaptador (regra 12).
 var _ Ledger = (*ledger.Ledger)(nil)
 
 // nucleo é o que uma conexão precisa para atender qualquer operação: o estado

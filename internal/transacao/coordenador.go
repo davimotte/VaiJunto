@@ -49,7 +49,7 @@ type Coordenador struct {
 	// ledger é nil no modo P2 (D54): todo ponto de chamada do contrato é
 	// guardado por ReservarLedger/CancelarReservaLedger/conclusao, que só
 	// existem para quem roda com --ledger. Não existe adaptador nulo (regra
-	// 12 do CLAUDE.md, seção 5.3 do PROJETO_P3.md).
+	// 12, seção 5.3 do PROJETO_P3.md).
 	ledger             Ledger
 	prazoLedger        time.Duration
 	intervaloConclusao time.Duration
@@ -262,7 +262,7 @@ func (c *Coordenador) Reservar(ctx context.Context, passageiro dominio.Passageir
 // e só então entra na votação do 2PC.
 //
 // Recebe pedidoID e assinaturaBloquear já prontos: quem assina é o cliente,
-// nunca o servidor (regra 9 do CLAUDE.md), e o pedido_id é gerado por ele
+// nunca o servidor (regra 9), e o pedido_id é gerado por ele
 // também — esta função só retransmite. passageiroEndereco é o endereço já
 // associado ao usuário (CARTEIRA_REGISTRADA, D47); o TCP v3 (fase P3-4) o
 // lê de dominio.Usuario.Endereco antes de chamar isto. valorCentavos é o
@@ -293,7 +293,7 @@ func (c *Coordenador) ReservarLedger(ctx context.Context, passageiro dominio.Pas
 	defer c.estado.LiberarReservaEmAndamento(passageiroID)
 
 	// Passo 3 — [P3] registrar o pedido: PEDIDO_REGISTRADO com fsync, antes
-	// de qualquer E/S de rede (regra 3 do CLAUDE.md).
+	// de qualquer E/S de rede (regra 3).
 	if err := c.estado.RegistrarPedidoLedger(pedidoTexto, valorCentavos, c.empresa, assinaturaBloquear); err != nil {
 		return dominio.Reserva{}, dominio.Itinerario{}, err
 	}

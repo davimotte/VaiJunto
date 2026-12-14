@@ -15,7 +15,7 @@ import (
 // Handlers das operações novas do protocolo v3 (PROJETO_P3.md, seção 11.2),
 // todas exclusivas do modo ledger (D54). Mesma divisão de trabalho dos
 // demais handlers: aqui só se decodifica o payload, se verifica a assinatura
-// quando ela prova posse de uma chave (regra 9 do CLAUDE.md — o servidor
+// quando ela prova posse de uma chave (regra 9 — o servidor
 // nunca tem a chave do usuário, só confere o que ele assinou) e se
 // retransmite ao ledger, fora de qualquer lock do domínio (regra 2).
 
