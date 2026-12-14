@@ -37,7 +37,7 @@ func CaminhoCarteiraPadrao(empresa, usuario string) (string, error) {
 }
 
 // Carteira é a chave do usuário já aberta na memória do CLI (D47). A chave
-// nunca atravessa a conexão com o servidor (regra 9 do CLAUDE.md) — só
+// nunca atravessa a conexão com o servidor (regra 9) — só
 // assinaturas saem daqui.
 type Carteira struct {
 	chave    *ecdsa.PrivateKey

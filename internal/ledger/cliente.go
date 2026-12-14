@@ -50,7 +50,7 @@ func discarEthclient(ctx context.Context, url string) (no, func(), error) {
 // JSON-RPC por nó tentado, para não carregar estado de um nó que caiu e
 // voltou.
 //
-// mu (regra 2 do CLAUDE.md) protege só a obtenção do nonce da conta
+// mu (regra 2) protege só a obtenção do nonce da conta
 // operadora e o envio da transação assinada — nunca a espera do recibo, que
 // pode levar segundos e não pode travar outras operações.
 type Ledger struct {
@@ -109,8 +109,8 @@ func novoComDiscador(ctx context.Context, urls []string, endereco common.Address
 	return nil, fmt.Errorf("%w: %v", ErrLedgerIndisponivel, ultimoErr)
 }
 
-// No é a conexão mínima que Ledger precisa com um nó (regra 12 do CLAUDE.md:
-// só este pacote conhece esta interface). Exportada só para que
+// No é a conexão mínima que Ledger precisa com um nó (regra 12: só
+// este pacote conhece esta interface). Exportada só para que
 // NovoDeNo monte um Ledger sobre a cadeia simulada do go-ethereum nos testes
 // de integração (seção 12.3 do PROJETO_P3.md), sem repetir a lógica de
 // failover deste arquivo.

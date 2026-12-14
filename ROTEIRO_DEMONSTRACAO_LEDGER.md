@@ -162,7 +162,7 @@ para os 4 nós, e um bloco de notas com os endereços anotados na seção 0.2.
 Sem CLI: mostre a tabela da seção 11.2 do `PROJETO_P3.md` (ou fale de
 memória) — sete operações novas no protocolo v3, todas exclusivas do modo
 `--ledger` (D54), todas assinadas pelo cliente antes de chegar ao servidor
-(regra 9 do CLAUDE.md): `REGISTRAR_CARTEIRA`, `CONSULTAR_SALDO`,
+(regra 9): `REGISTRAR_CARTEIRA`, `CONSULTAR_SALDO`,
 `COMPRAR_CREDITOS`, `AVALIAR`, `REGISTRAR_AUSENCIA`, `DENUNCIAR`,
 `CONSULTAR_REPUTACAO`.
 

@@ -532,7 +532,7 @@ func cancelarReserva(e *Estado, reservaID, passageiroID string, agora time.Time,
 // motorista com ledger ativo (seção 7.2 do PROJETO_P3.md): além dos avisos
 // de sempre, enfileira o LEDGER_CANCELAR_POR_CARONA que propaga o
 // cancelamento ao contrato. Vazio nos demais casos — vem de fora, porque o
-// domínio não sabe se o servidor roda com --ledger (regra 8 do CLAUDE.md).
+// domínio não sabe se o servidor roda com --ledger (regra 8).
 func decidirCancelamentoDaReserva(e *Estado, r *Reserva, caronaLedger string) ([]Aviso, error) {
 	if err := gravar(e, tipoCancelamentoDecidido, dadosCancelamentoDecidido{Tx: r.ID}); err != nil {
 		return nil, err

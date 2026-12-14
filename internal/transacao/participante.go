@@ -125,7 +125,7 @@ func (p *Participante) Cancelar(txID string) (dominio.Situacao, error) {
 // motoristaEndereco é o endereço já associado ao usuário autenticado
 // (CARTEIRA_REGISTRADA, D47); o TCP v3 (fase P3-4) o lê de
 // dominio.Usuario.Endereco. assinatura é a CANCELAR_CARONA do cliente —
-// nasce lá, nunca aqui (regra 9 do CLAUDE.md).
+// nasce lá, nunca aqui (regra 9).
 //
 // Devolve os mesmos dois valores de dominio.Estado.CancelarCaronaLedger:
 // quantas pernas locais foram canceladas nesta chamada e os avisos

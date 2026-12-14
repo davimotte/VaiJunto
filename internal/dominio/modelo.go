@@ -26,7 +26,7 @@ type Usuario struct {
 	// Endereco é o endereço no ledger (hex "0x…"), vazio até o usuário
 	// registrar a carteira (CARTEIRA_REGISTRADA, D47; seção 8.1 do
 	// PROJETO_P3.md). Fica como string, e não como um tipo do go-ethereum: o
-	// domínio não importa o ledger (regra 8 do CLAUDE.md), e quem converte
+	// domínio não importa o ledger (regra 8), e quem converte
 	// para common.Address é a camada 5.
 	Endereco string
 }

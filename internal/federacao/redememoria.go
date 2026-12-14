@@ -368,7 +368,7 @@ const (
 //
 // Nada é feito com o mutex preso além de ler e atualizar os contadores: o
 // gancho, a espera do atraso e a chamada ao participante acontecem fora dele,
-// pelo mesmo motivo da regra 2 do CLAUDE.md.
+// pelo mesmo motivo da regra 2.
 func (r redeDe) entregar(ctx context.Context, chamada Chamada, papel exigenciaDePapel) (*transacao.Participante, error) {
 	destino, operacao, txID := chamada.Destino, chamada.Operacao, chamada.TxID
 

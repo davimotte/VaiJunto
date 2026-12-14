@@ -119,7 +119,7 @@ func novoAmbienteLedger(t *testing.T, antecedenciaCancelamento, janelaTardia tim
 // isso, uma transação ficaria pendente para sempre na cadeia simulada, que
 // não produz blocos por conta própria como o Besu real desta rede (seção
 // 12.3 do PROJETO_P3.md). Satisfaz ledger.No estruturalmente, sem depender
-// de nenhum tipo não exportado de internal/ledger (regra 12 do CLAUDE.md).
+// de nenhum tipo não exportado de internal/ledger (regra 12).
 type clienteMineradorTestes struct {
 	simulated.Client
 	backend *simulated.Backend
@@ -159,7 +159,7 @@ func (a *ambienteLedger) AvancarTempo(t *testing.T, d time.Duration) {
 }
 
 // usuarioLedger é uma carteira criada para um teste: a chave (que nunca sai
-// do cliente de verdade, regra 9 do CLAUDE.md, mas aqui o teste a guarda
+// do cliente de verdade, regra 9, mas aqui o teste a guarda
 // porque é ele quem está no papel do cliente) e o endereço já registrado e,
 // quando pedido, com saldo.
 type usuarioLedger struct {

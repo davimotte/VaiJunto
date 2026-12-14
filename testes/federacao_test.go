@@ -15,8 +15,8 @@ import (
 
 // Testes multiempresa da pilha REST: as três empresas sobem no mesmo
 // processo, cada uma com a sua porta HTTP de verdade numa porta efêmera de
-// loopback, e conversam pelo cliente da federação (PROJETO_P2.md, seção 13.3;
-// CLAUDE.md). O compose fica para o teste final e para a demonstração.
+// loopback, e conversam pelo cliente da federação (PROJETO_P2.md, seção 13.3).
+// O compose fica para o teste final e para a demonstração.
 
 // saidaSegura é o destino do registro de operações nos testes.
 //

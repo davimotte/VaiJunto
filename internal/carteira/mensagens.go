@@ -30,8 +30,8 @@ func u256(v *big.Int) campo       { return campo{"uint256", v} }
 
 // digest reproduz, em Go, o `keccak256(abi.encode("VAIJUNTO-P3", chainid,
 // enderecoDoContrato, TIPO, campos...))` da seção 5.5 do PROJETO_P3.md — a
-// mesma codificação ABI que `abi.encode` usa no Solidity (regra 11 do
-// CLAUDE.md: esta é a única implementação Go). O teste TL-1, em
+// mesma codificação ABI que `abi.encode` usa no Solidity (regra 11:
+// esta é a única implementação Go). O teste TL-1, em
 // internal/ledger, confere que bate com a implementação do contrato.
 func digest(chainID *big.Int, contrato common.Address, tipo string, campos ...campo) ([32]byte, error) {
 	todos := append([]campo{str(dominio), u256(chainID), addr(contrato), str(tipo)}, campos...)

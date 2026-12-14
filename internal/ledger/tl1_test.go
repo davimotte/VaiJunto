@@ -16,7 +16,7 @@ import (
 // TestTL1DigestGoIgualAoDigestDoContrato confere, para cada tipo de mensagem
 // da seção 5.5 do PROJETO_P3.md, que o digest calculado em Go
 // (internal/carteira) é byte a byte igual ao que o contrato calcula na sua
-// função `digest<Tipo>`. É a regra 11 do CLAUDE.md: uma única implementação
+// função `digest<Tipo>`. É a regra 11: uma única implementação
 // Go, com este teste a confirmar que bate com a do contrato.
 func TestTL1DigestGoIgualAoDigestDoContrato(t *testing.T) {
 	a := novoAmbiente(t, time.Hour, 24*time.Hour)

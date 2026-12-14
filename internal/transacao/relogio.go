@@ -11,7 +11,7 @@ import "sync"
 //
 // O mutex é dele e não tem nada a ver com o do estado (D04): quem mexe no
 // relógio é a camada REST, que trabalha fora da seção crítica do domínio
-// (regra 2 do CLAUDE.md). Tomar o lock do estado para somar 1 num contador
+// (regra 2). Tomar o lock do estado para somar 1 num contador
 // acoplaria o envio de uma requisição ao lock que protege os assentos.
 //
 // O tipo é uint64 porque L só cresce; não há valor negativo a representar, e o
