@@ -13,6 +13,7 @@ com apresentação e relatório no formato SBC. O Problema 1 (servidor único)
 está na tag `p1-final`; o Problema 2 (consórcio sem ledger), na tag `p2-final`.
 
 **Autor:** Davi Zardo Motté
+**Colaborador:** Rivas Uzêda
 
 ## O problema
 
