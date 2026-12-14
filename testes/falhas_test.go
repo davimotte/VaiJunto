@@ -420,7 +420,7 @@ func TestTF3_CoordenadorCaiDuranteOConfirmar(t *testing.T) {
 
 // TF4 — o participante cai ao receber o PREPARAR, antes do fsync (seção 9.5).
 //
-// A afirmação é sobre o log: ele não tem **um byte**. É a regra 3
+// A afirmação é sobre o log: ele não tem **um byte**. É a regra 3 do CLAUDE.md
 // e a da seção 9.1 — nenhuma resposta que comprometa o servidor sai antes do
 // fsync do registro correspondente — vista do outro lado: como nada foi
 // gravado, nada foi prometido, e a instância que volta não tem o que recuperar.

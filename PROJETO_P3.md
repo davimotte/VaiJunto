@@ -1035,7 +1035,7 @@ checagem de relógio (seção 9.4) e os roteiros de queda e adulteração ficam 
 
 ## 14. Fases e estado
 
-Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão de trabalho nova.
+Cada fase é um prompt próprio (`PROMPTS_P3.md`), numa sessão nova do Claude Code.
 
 | Fase | Entregável | Critério de pronto | Quando | Estado |
 |---|---|---|---|---|

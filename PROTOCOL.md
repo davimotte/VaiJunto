@@ -858,7 +858,7 @@ tabela da seção 5 lista o perfil de cada uma.
 Toda mensagem que o cliente assina (`assinatura`, `assinatura_migracao`) é
 produzida fora deste protocolo, pela carteira local, com os digests da seção
 5.5 do `PROJETO_P3.md`; o servidor só verifica e retransmite ao contrato
-(regra 9) — a chave privada nunca viaja numa requisição.
+(regra 9 do CLAUDE.md) — a chave privada nunca viaja numa requisição.
 
 ### 8.1 `REGISTRAR_CARTEIRA`
 

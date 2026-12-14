@@ -9,7 +9,7 @@ import (
 
 // TestTabelaReversoesCobreTodoOContrato lê contratos/src/*.sol e confere que
 // toda mensagem de `require(..., "...")` tem uma entrada em tabelaReversoes
-// (regra interna: "uma tabela única que traduz as reversões do
+// (regra do CLAUDE.md: "uma tabela única que traduz as reversões do
 // contrato"). Se alguém adicionar um require novo no contrato sem atualizar
 // a tabela, este teste falha.
 func TestTabelaReversoesCobreTodoOContrato(t *testing.T) {

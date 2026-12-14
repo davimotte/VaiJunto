@@ -1,6 +1,6 @@
 #!/bin/sh
 # Gera internal/ledger/contrato/consorcio.go a partir do contrato Consorcio
-# (regra 12: os bindings nunca sao editados a mao).
+# (regra 12 do CLAUDE.md: os bindings nunca sao editados a mao).
 #
 # Pre-requisitos: forge (Foundry) e abigen (cmd do go-ethereum, mesma versao
 # do go.mod). Instale o abigen com:

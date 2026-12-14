@@ -387,7 +387,7 @@ const (
 // outra empresa não resolve aqui, e quem chama trata "" como "desconhecido
 // nesta empresa" (mesma limitação de caronasNaJanela, abaixo). A comparação
 // ignora caixa porque common.Address.Hex() é checksummado e o domínio não
-// importa go-ethereum para refazer esse checksum (regra 8).
+// importa go-ethereum para refazer esse checksum (regra 8 do CLAUDE.md).
 func nomePorEndereco(e *Estado, endereco string) (string, bool) {
 	for _, u := range e.usuarios {
 		if u.Endereco != "" && strings.EqualFold(u.Endereco, endereco) {

@@ -1,7 +1,7 @@
 // Package carteira guarda a chave privada do usuário num keystore cifrado e
 // calcula o hash (digest) de cada mensagem assinada da seção 5.5 do
-// PROJETO_P3.md. É a única implementação Go desses digests (regra 11);
-// o teste TL-1, em internal/ledger, confere que ela produz o
+// PROJETO_P3.md. É a única implementação Go desses digests (regra 11 do
+// CLAUDE.md); o teste TL-1, em internal/ledger, confere que ela produz o
 // mesmo hash que o contrato.
 //
 // D47: a chave privada do usuário nunca sai deste pacote para a rede — quem

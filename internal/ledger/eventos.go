@@ -13,8 +13,8 @@ import (
 )
 
 // TxIDHash é o mesmo hash que o contrato usa para indexar txID
-// (keccak256(bytes(txID))): a única implementação deste lado (a regra 11
-// vale para os digests assinados; aqui é só o índice do mapa, mas
+// (keccak256(bytes(txID))): a única implementação deste lado (regra 11 do
+// CLAUDE.md vale para os digests assinados; aqui é só o índice do mapa, mas
 // fica num só lugar pela mesma razão).
 func TxIDHash(txID string) [32]byte {
 	return crypto.Keccak256Hash([]byte(txID))

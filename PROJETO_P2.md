@@ -1795,7 +1795,7 @@ e dela saíram três correções, duas no documento e uma no código:
 | `SEM_ASSENTO` de carona remota saía como "no trecho  → ." | O voto NÃO não traz a rota (D32), e a borda TCP concatenava duas cidades vazias | A mensagem passa a citar a carona e o índice quando as cidades não vieram (`PROTOCOL.md`, seção 5.9) |
 | Dois exemplos do documento divergiam da implementação | Mensagem do `PAPEL_INVALIDO` na seção 2 e o `instante` do `/saude` sem fração de segundo | Corrigidos no `API_CONSORCIO.md`; o exemplo do registro de operações da seção 5.2 deste documento também foi trazido ao formato real |
 
-Conferir os comandos de execução disponíveis rendeu um quarto achado, este nos
+Conferir a seção "Comandos" do `CLAUDE.md` rendeu um quarto achado, este nos
 testes: o `go test -race -count=20 ./testes` falhava uma vez em dez no
 `TestSimuladorRecusaCenarioSujo`, e já falhava antes desta fase. A causa não
 era o guarda do cenário sujo (seção 11.4, decisão 3), que estava certo, e sim a

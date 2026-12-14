@@ -1,5 +1,5 @@
-// Package ledger é o único pacote que fala com o nó Besu (regra 12).
-// Expõe um cliente com failover entre nós, um envio protegido só
+// Package ledger é o único pacote que fala com o nó Besu (regra 12 do
+// CLAUDE.md). Expõe um cliente com failover entre nós, um envio protegido só
 // na obtenção do nonce (regra 2), e a tradução das reversões do contrato em
 // sentinelas Go, por uma tabela única.
 package ledger

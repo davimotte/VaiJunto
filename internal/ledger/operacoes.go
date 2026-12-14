@@ -14,7 +14,7 @@ import (
 // Cada método abaixo retransmite uma função do contrato (seção 5.3 do
 // PROJETO_P3.md) pela conta operadora desta empresa, pelo caminho comum
 // enviar → esperar recibo → decidir pela reversão (cliente.go). Todos são
-// idempotentes do lado do contrato (regra 6); nenhum repete por
+// idempotentes do lado do contrato (regra 6 do CLAUDE.md); nenhum repete por
 // conta própria — isso é tarefa do outbox, numa fase futura.
 
 // Registrar prova, para a empresa do operador, que usuario tem a posse da

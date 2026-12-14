@@ -177,7 +177,7 @@ func (l *Ledger) PedidoIDDaViagem(ctx context.Context, txID string) ([32]byte, e
 
 // TempoDoBloco lê o tempo (timestamp) do bloco de altura bloco, pela mesma
 // política de failover das demais leituras. Só os campos do cabeçalho são
-// lidos (nunca Header.Hash(): regra 12 e o comentário de
+// lidos (nunca Header.Hash(): regra 12 do CLAUDE.md e o comentário de
 // cadeia.go — o hash recomputado localmente não bate com o hash real de um
 // bloco QBFT do Besu).
 func (l *Ledger) TempoDoBloco(ctx context.Context, bloco uint64) (time.Time, error) {

@@ -174,7 +174,7 @@ type PedidoPreparacao struct {
 	// (D50): com ele, uma perna cujo motorista não tem carteira registrada
 	// vira voto NÃO (ErrMotoristaSemCarteira), em vez de um SIM que o
 	// pagamento não consegue liquidar. O domínio não sabe se o servidor
-	// rodou com --ledger (regra 8); é por isso que esta decisão
+	// rodou com --ledger (regra 8 do CLAUDE.md); é por isso que esta decisão
 	// chega de fora, e não de uma configuração lida aqui.
 	ExigirCarteira bool
 }
@@ -316,7 +316,7 @@ type trechoEsgotado struct {
 // pode ter trechos esgotados de naturezas diferentes:
 //
 //  1. Algum trecho esgotado **sem portadores**: ele está cheio só de assentos
-//     confirmados, e assento confirmado não volta (regra 4). Não
+//     confirmados, e assento confirmado não volta (regra 4 do CLAUDE.md). Não
 //     há o que esperar, e esperar pelos outros trechos seria esperar por um
 //     assento que não viria de qualquer forma.
 //  2. Nenhum portador de nenhum trecho esgotado é mais velho: AGUARDE.
@@ -415,7 +415,7 @@ func confirmar(e *Estado, txID string) (Situacao, error) {
 // para liberá-lo.
 //
 // O abort apenas libera assentos em espera. Estado confirmado nunca é desfeito
-// aqui: isto é 2PC, não Saga (regra 4), e CONFIRMADO ou CANCELADO
+// aqui: isto é 2PC, não Saga (regra 4 do CLAUDE.md), e CONFIRMADO ou CANCELADO
 // são, pela seção 7.4, violação de protocolo.
 func abortar(e *Estado, txID string) (Situacao, error) {
 	pt, conhecida := e.participacoes[txID]
@@ -452,7 +452,7 @@ func abortar(e *Estado, txID string) (Situacao, error) {
 // não pode ser recusado por ninguém (D39), então a única pergunta é "em que
 // situação a participação está". PREPARADO e CONFIRMADO levam ao mesmo
 // efeito — devolver os assentos em espera ou confirmados, pois o 2PC não
-// desfaz um CONFIRMADO por compensação (regra 4); é o
+// desfaz um CONFIRMADO por compensação (regra 4 do CLAUDE.md); é o
 // cancelamento, decisão própria da D39, que desfaz, nunca um abort.
 func cancelarParticipacao(e *Estado, txID string) (Situacao, error) {
 	pt, conhecida := e.participacoes[txID]
